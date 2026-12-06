@@ -22,6 +22,15 @@ mod android;
 #[cfg(target_os = "android")]
 pub use android::*;
 
+/// Desktops open pictures with the file dialog rather than a picker.
+#[cfg(not(target_os = "android"))]
+pub const CAN_PICK: bool = false;
+
+#[cfg(not(target_os = "android"))]
+pub fn pick_image(_paste: bool) -> Result<(), String> {
+    Err("There is no picture picker here.".into())
+}
+
 /// Desktops have no share sheet: File > Share is left out of the menu.
 #[cfg(not(target_os = "android"))]
 pub const CAN_SHARE: bool = false;

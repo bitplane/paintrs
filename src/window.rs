@@ -482,6 +482,11 @@ impl ApplicationHandler for Desktop {
 
     fn user_event(&mut self, _event_loop: &ActiveEventLoop, (): ()) {
         #[cfg(target_os = "android")]
+        match PICKED.swap(0, std::sync::atomic::Ordering::Relaxed) {
+            0 => {}
+            kind => self.app.picked(crate::desktop::take_picked(), kind == 2),
+        }
+        #[cfg(target_os = "android")]
         if BACK.swap(false, std::sync::atomic::Ordering::Relaxed) {
             self.app.key(&Key::Named(NamedKey::Escape), None);
             CAN_CLOSE.store(self.app.can_close(), std::sync::atomic::Ordering::Relaxed);
@@ -719,6 +724,21 @@ pub fn set_insets(left: u32, top: u32, right: u32, bottom: u32, keyboard: u32) {
     for (slot, value) in INSET.iter().zip([left, top, right, bottom, keyboard]) {
         slot.store(value, std::sync::atomic::Ordering::Relaxed);
     }
+    if let Ok(proxy) = WAKE.lock()
+        && let Some(proxy) = proxy.as_ref()
+    {
+        let _ = proxy.send_event(());
+    }
+}
+
+/// A picture has been picked: 1 to open, 2 to paste.
+#[cfg(target_os = "android")]
+static PICKED: std::sync::atomic::AtomicU8 = std::sync::atomic::AtomicU8::new(0);
+
+/// The activity has copied in the picture chosen in the photo picker, or failed to.
+#[cfg(target_os = "android")]
+pub fn picked(paste: bool) {
+    PICKED.store(1 + u8::from(paste), std::sync::atomic::Ordering::Relaxed);
     if let Ok(proxy) = WAKE.lock()
         && let Some(proxy) = proxy.as_ref()
     {

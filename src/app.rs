@@ -526,14 +526,24 @@ impl Paint {
         self.constrain_scroll();
     }
     pub fn title(&self) -> String {
-        let name = self
-            .editor
+        format!("{} - Paintrs", self.picture_name())
+    }
+    /// The picture's file name, or the name it came with, or Untitled.
+    fn picture_name(&self) -> String {
+        self.editor
             .path
             .as_ref()
-            .and_then(|p| p.file_name())
-            .map(|s| s.to_string_lossy())
-            .unwrap_or_else(|| "Untitled".into());
-        format!("{name} - Paintrs")
+            .and_then(|path| path.file_name())
+            .map(|name| name.to_string_lossy().into_owned())
+            .or_else(|| self.editor.name.clone())
+            .unwrap_or_else(|| "Untitled".into())
+    }
+    /// The picture's name without its extension, to save it under.
+    fn picture_stem(&self) -> String {
+        let name = self.picture_name();
+        Path::new(&name)
+            .file_stem()
+            .map_or(name.clone(), |stem| stem.to_string_lossy().into_owned())
     }
     pub fn layout(&self) -> Layout {
         Layout::new(self)
@@ -629,6 +639,29 @@ impl Paint {
             Err(message) => self.error(format!("Could not open the picture.\n{message}")),
         }
     }
+    /// A picture chosen with the platform's picker, named as the picker named it, to open in
+    /// place of this one or to paste into it.
+    #[cfg_attr(not(target_os = "android"), allow(dead_code))]
+    pub fn picked(&mut self, picture: Result<(Vec<u8>, String), String>, paste: bool) {
+        let result = picture.and_then(|(bytes, name)| {
+            files::read(&bytes, Path::new(&name)).map(|(image, format)| (image, format, name))
+        });
+        match result {
+            Ok((image, _, _)) if paste => {
+                self.dialog = None;
+                self.editor.paste(image, self.origin, &mut self.fonts);
+            }
+            Ok((image, format, name)) => {
+                self.editor.reset(image, format, None);
+                self.editor.name = Some(name);
+                self.zoom = 1;
+                self.origin = p(0, 0);
+                self.dialog = None;
+            }
+            Err(message) if paste => self.error(format!("Could not paste the picture.\n{message}")),
+            Err(message) => self.error(format!("Could not open the picture.\n{message}")),
+        }
+    }
     pub fn dropped(&mut self, path: PathBuf) {
         self.ask_pending(Pending::Load(path));
     }
@@ -660,6 +693,13 @@ impl Paint {
         }
     }
     fn file_dialog(&mut self, mode: FileMode, continuation: Option<Pending>) {
+        // Android's own picker reaches the gallery, which a file dialog can't.
+        if desktop::CAN_PICK && matches!(mode, FileMode::Open | FileMode::PasteFrom) {
+            if let Err(message) = desktop::pick_image(mode == FileMode::PasteFrom) {
+                self.error(format!("Could not choose a picture.\n{message}"));
+            }
+            return;
+        }
         let folder = (mode == FileMode::Pdf)
             .then(desktop::pdf_folder)
             .flatten()
@@ -673,19 +713,14 @@ impl Paint {
             .or_else(desktop::default_folder)
             .unwrap_or_else(|| PathBuf::from("."));
         let name = if mode.saving() {
-            self.editor
-                .path
-                .as_ref()
-                .and_then(|path| path.file_stem())
-                .and_then(|name| name.to_str())
-                .unwrap_or("Untitled")
+            self.picture_stem()
         } else {
-            ""
+            String::new()
         };
         self.dialog = Some(Dialog::File(FileBox::new(
             mode,
             folder,
-            name,
+            &name,
             self.editor.format,
             continuation,
         )));
@@ -693,13 +728,7 @@ impl Paint {
     /// Hands the picture to another app as a PNG, named after its file.
     fn share(&mut self) {
         self.editor.settle(&mut self.fonts);
-        let name = self
-            .editor
-            .path
-            .as_ref()
-            .and_then(|path| path.file_stem())
-            .and_then(|name| name.to_str())
-            .unwrap_or("Untitled");
+        let name = self.picture_stem();
         let result = files::encode(self.editor.bitmap(), Format::Png)
             .and_then(|data| desktop::share(&format!("{name}.png"), &data));
         if let Err(message) = result {

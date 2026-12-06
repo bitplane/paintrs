@@ -1,6 +1,6 @@
 use crate::raster::*;
 use flate2::{Compression, write::ZlibEncoder};
-use image::{ImageFormat, ImageReader, Limits, RgbImage, RgbaImage};
+use image::{DynamicImage, ImageDecoder, ImageFormat, ImageReader, Limits, RgbImage, RgbaImage};
 use std::fs::{self, OpenOptions};
 use std::io::{Cursor, Read, Write};
 use std::path::Path;
@@ -77,7 +77,12 @@ fn read_native(bytes: &[u8], keep_transparent: bool) -> Result<Bitmap, String> {
     limits.max_image_height = Some(MAX_SIDE as u32);
     limits.max_alloc = Some(MAX_PIXELS as u64 * 8);
     reader.limits(limits);
-    let rgba = reader.decode().map_err(|e| e.to_string())?.into_rgba8();
+    let mut decoder = reader.into_decoder().map_err(|e| e.to_string())?;
+    // Cameras save pictures as the sensor sees them, with a note of which way is up.
+    let orientation = decoder.orientation().map_err(|e| e.to_string())?;
+    let mut image = DynamicImage::from_decoder(decoder).map_err(|e| e.to_string())?;
+    image.apply_orientation(orientation);
+    let rgba = image.into_rgba8();
     from_rgba(rgba, keep_transparent)
 }
 
@@ -151,6 +156,11 @@ pub fn decode(bytes: &[u8]) -> Result<Bitmap, String> {
 }
 
 pub fn open(path: &Path) -> Result<(Bitmap, Format), String> {
+    read(&load(path)?, path)
+}
+
+/// A file's contents, up to the largest picture worth opening.
+pub fn load(path: &Path) -> Result<Vec<u8>, String> {
     let file = fs::File::open(path).map_err(|e| e.to_string())?;
     let mut bytes = Vec::new();
     file.take(128 * 1024 * 1024 + 1)
@@ -159,7 +169,12 @@ pub fn open(path: &Path) -> Result<(Bitmap, Format), String> {
     if bytes.len() > 128 * 1024 * 1024 {
         return Err("Image file is too large.".into());
     }
-    let mut format = Format::from_path(path).unwrap_or(Format::Png);
+    Ok(bytes)
+}
+
+/// Decodes a picture, and works out which format to save it in from its name and contents.
+pub fn read(bytes: &[u8], name: &Path) -> Result<(Bitmap, Format), String> {
+    let mut format = Format::from_path(name).unwrap_or(Format::Png);
     if bytes.starts_with(b"BM") {
         format = match bytes.get(28..30) {
             Some([1, 0]) => Format::Monochrome,
@@ -168,7 +183,7 @@ pub fn open(path: &Path) -> Result<(Bitmap, Format), String> {
             _ => Format::Bitmap,
         };
     }
-    Ok((decode(&bytes)?, format))
+    Ok((decode(bytes)?, format))
 }
 
 fn rgb(color: Color) -> [u8; 3] {

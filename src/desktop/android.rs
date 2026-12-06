@@ -1,6 +1,6 @@
 //! Android has no printer, wallpaper or desktop clipboard hooks reachable without Java, so those
-//! commands report that they are unavailable and the clipboard stays inside the app. Sharing goes
-//! through `PaintrsActivity.share`.
+//! commands report that they are unavailable and the clipboard stays inside the app. Sharing and
+//! the photo picker go through `PaintrsActivity`.
 
 use crate::{files::Page, raster::Bitmap};
 use std::path::PathBuf;
@@ -39,6 +39,59 @@ pub fn share(name: &str, data: &[u8]) -> Result<(), String> {
     }
     let path = folder.join(name);
     std::fs::write(&path, data).map_err(|error| error.to_string())?;
+    let path = path.to_string_lossy().into_owned();
+    call_activity(|env, activity| {
+        let path = env.new_string(&path)?;
+        env.call_method(
+            activity,
+            jni::jni_str!("share"),
+            jni::jni_sig!("(Ljava/lang/String;)V"),
+            &[jni::JValue::Object(&path)],
+        )?;
+        Ok(())
+    })
+}
+
+pub const CAN_PICK: bool = true;
+
+/// Asks the activity for the photo picker. The chosen picture arrives later, copied into the
+/// `picked` folder of the app's files, through [`take_picked`].
+pub fn pick_image(paste: bool) -> Result<(), String> {
+    call_activity(|env, activity| {
+        env.call_method(
+            activity,
+            jni::jni_str!("pickImage"),
+            jni::jni_sig!("(Z)V"),
+            &[jni::JValue::Bool(paste)],
+        )?;
+        Ok(())
+    })
+}
+
+/// The picture the activity copied in from the picker, and its name.
+pub fn take_picked() -> Result<(Vec<u8>, String), String> {
+    let folder = data_dir()
+        .ok_or("The app's folder could not be found.")?
+        .join("picked");
+    let path = std::fs::read_dir(&folder)
+        .ok()
+        .and_then(|mut entries| entries.find_map(|entry| entry.ok()))
+        .map(|entry| entry.path())
+        .ok_or("The picture could not be read.")?;
+    let bytes = crate::files::load(&path);
+    let _ = std::fs::remove_file(&path);
+    let name = path
+        .file_name()
+        .unwrap_or_default()
+        .to_string_lossy()
+        .into_owned();
+    Ok((bytes?, name))
+}
+
+/// Calls into the activity from the event loop's thread.
+fn call_activity(
+    call: impl FnOnce(&mut jni::Env, &jni::objects::JObject) -> jni::errors::Result<()>,
+) -> Result<(), String> {
     let activity = ACTIVITY.get().ok_or("The app isn't running.")?;
     let vm = jni::JavaVM::singleton().map_err(|error| error.to_string())?;
     vm.attach_current_thread(|env| -> jni::errors::Result<()> {
@@ -46,14 +99,7 @@ pub fn share(name: &str, data: &[u8]) -> Result<(), String> {
         // as the app runs, and JObject doesn't delete it.
         let activity =
             unsafe { jni::objects::JObject::from_raw(env, activity.activity_as_ptr().cast()) };
-        let path = env.new_string(path.to_string_lossy())?;
-        env.call_method(
-            &activity,
-            jni::jni_str!("share"),
-            jni::jni_sig!("(Ljava/lang/String;)V"),
-            &[jni::JValue::Object(&path)],
-        )?;
-        Ok(())
+        call(env, &activity)
     })
     .map_err(|error| error.to_string())
 }

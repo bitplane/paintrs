@@ -489,3 +489,64 @@ fn share_is_on_the_file_menu_only_where_the_platform_can_share() {
         1
     );
 }
+
+#[test]
+fn a_picture_from_the_gallery_opens_under_its_own_name_or_pastes() {
+    let mut picture = Bitmap::new(30, 20, WHITE);
+    picture.fill(r(0, 0, 10, 10), 0x2244aa);
+    let png = files::encode(&picture, Format::Png).unwrap();
+    let mut harness = Harness::new();
+    harness
+        .paint
+        .picked(Ok((png.clone(), "IMG_0042.png".into())), false);
+    assert_eq!(harness.paint.title(), "IMG_0042.png - Paintrs");
+    assert_eq!(harness.paint.editor.bitmap(), &picture);
+    assert_eq!(harness.paint.editor.path, None);
+    harness.paint.invoke(Command::SaveAs);
+    let Some(Dialog::File(file)) = &harness.paint.dialog else {
+        panic!("Save As didn't open");
+    };
+    assert_eq!(file.name.value, "IMG_0042");
+    assert_eq!(file.format, Format::Png);
+    harness.paint.dialog = None;
+
+    harness.paint.invoke(Command::New);
+    harness.paint.picked(Ok((png, "IMG_0042.png".into())), true);
+    assert_eq!(harness.paint.title(), "Untitled - Paintrs");
+    assert!(harness.paint.editor.selection.is_some());
+
+    harness.paint.picked(Err("gone".into()), false);
+    assert!(matches!(harness.paint.dialog, Some(Dialog::Alert(_))));
+}
+
+#[test]
+fn photos_turn_the_way_their_camera_says_is_up() {
+    // A 4 by 2 picture with a dark top-left corner, tagged to be turned a quarter clockwise.
+    let mut picture = image::RgbImage::from_pixel(4, 2, image::Rgb([255, 255, 255]));
+    picture.put_pixel(0, 0, image::Rgb([0, 0, 0]));
+    let mut jpeg = Vec::new();
+    picture
+        .write_to(
+            &mut std::io::Cursor::new(&mut jpeg),
+            image::ImageFormat::Jpeg,
+        )
+        .unwrap();
+    let exif: &[u8] = &[
+        b'E', b'x', b'i', b'f', 0, 0, // Exif header
+        b'M', b'M', 0, 42, 0, 0, 0, 8, // big-endian TIFF, first directory at 8
+        0, 1, // one entry: orientation, a short, value 6
+        0x01, 0x12, 0, 3, 0, 0, 0, 1, 0, 6, 0, 0, //
+        0, 0, 0, 0, // no more directories
+    ];
+    let length = (exif.len() + 2) as u16;
+    let mut tagged = vec![0xff, 0xd8, 0xff, 0xe1];
+    tagged.extend(length.to_be_bytes());
+    tagged.extend(exif);
+    tagged.extend(&jpeg[2..]);
+    let (bitmap, format) = files::read(&tagged, std::path::Path::new("photo.jpg")).unwrap();
+    assert_eq!(format, Format::Jpeg);
+    assert_eq!((bitmap.w, bitmap.h), (2, 4));
+    // The top-left corner is now at the top right, near enough for JPEG.
+    assert!(bitmap.get(p(1, 0)) & 0xff < 0x80);
+    assert!(bitmap.get(p(0, 3)) & 0xff > 0x80);
+}

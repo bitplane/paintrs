@@ -27,7 +27,7 @@ const FRAME: i32 = TOP + GAP + PROBLEM + GAP + ROW + PAD;
 const TOUCH_NOTES: [&str; 4] = [
     "Choose a tool, then draw with a finger in the foreground color. Tap a color to draw with it, or touch and hold a color to make it the background color.\n\nThe panel beside the tools chooses a brush, line width or fill style. For a curve, drag the straight line first, then drag each of its two bends. To type, drag a text box, then tap outside it to apply the text.",
     "Drag with Select to choose a rectangle, or trace a shape with Free-Form Select. Drag inside the selection to move it. Copy and Paste on the Edit menu make copies.\n\nDraw Opaque decides whether the background color moves with the selection. Copy To and Paste From exchange part of a picture with a file.",
-    "Attributes changes the size of the picture or makes it black and white. The handles on its edges resize it too. Stretch/Skew scales the pixels instead.\n\nThe File menu opens and saves pictures, which go in Pictures/Paintrs where the gallery finds them. Share sends the picture to another app.",
+    "Attributes changes the size of the picture or makes it black and white. The handles on its edges resize it too. Stretch/Skew scales the pixels instead.\n\nOpen and Paste From choose a picture from your photos. Saved pictures go in Pictures/Paintrs, where the gallery finds them, and Share sends the picture to another app.",
     "Pinch with two fingers to zoom, and drag with two fingers to move around the picture.\n\nBack closes a menu or dialog, or cancels an unfinished selection, shape or text box. With nothing open it leaves Paintrs, which keeps the picture for when you come back.",
 ];
 

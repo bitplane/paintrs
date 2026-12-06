@@ -2,8 +2,8 @@
 
 The same editor as the desktop app, laid out for fingers: the touch layout in `src/ui.rs`, run by
 `android.app.NativeActivity` through winit. `PaintrsActivity` only hides the system bars, tells
-the native side where the display cutout and keyboard are, and passes on the back button and
-pictures to share.
+the native side where the display cutout and keyboard are, and passes on the back button, the
+photo picker and pictures to share.
 
 - `native/` - the library the activity loads; it just calls `paintrs::run_android`.
 - `app/` - the Gradle project. Building it builds `native/` with cargo-ndk first.
@@ -19,8 +19,10 @@ The version is the one in the root `Cargo.toml`: `versionName` is it as is, and 
 On a phone: pinch zooms, two fingers pan, and a long press on a colour picks the background
 colour. Back closes the open menu, dialog or unfinished shape; with nothing open it puts the app in
 the background rather than closing the picture. Pictures are saved to `Pictures/Paintrs`, where
-the gallery finds them, and PDFs to `Documents/Paintrs`. File > Share hands the picture to another
-app as a PNG, through `ShareProvider`. Dialogs are laid out for fingers too (`src/ui/sheet.rs`),
+the gallery finds them, and PDFs to `Documents/Paintrs`. Open and Paste From use Android's photo
+picker instead of the file dialog, which needs no storage permission; a photo's EXIF orientation
+is applied as it opens. File > Share hands the picture to another app as a PNG, through
+`ShareProvider`. Dialogs are laid out for fingers too (`src/ui/sheet.rs`),
 and the keyboard only comes up when a field is tapped, with the dialog moved above it. Printing
 and the wallpaper commands aren't offered (Share offers printing), and the clipboard stays inside
 the app.

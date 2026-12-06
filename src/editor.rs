@@ -303,6 +303,8 @@ pub struct Editor {
     next_id: u64,
     saved: u64,
     pub path: Option<PathBuf>,
+    /// What to call a picture that came from somewhere other than a file, such as the gallery.
+    pub name: Option<String>,
     pub format: Format,
     pub tool: Tool,
     prior_tool: Tool,
@@ -338,6 +340,7 @@ impl Editor {
             next_id: 1,
             saved: 0,
             path: None,
+            name: None,
             format: Format::Bitmap,
             tool: Tool::Pencil,
             prior_tool: Tool::Pencil,
@@ -396,6 +399,7 @@ impl Editor {
         self.gesture = None;
         self.draft = None;
         self.path = path;
+        self.name = None;
         self.format = format;
         if self.mono() {
             self.quantize();
