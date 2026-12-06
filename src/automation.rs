@@ -36,6 +36,22 @@ impl Session {
         Ok(session)
     }
 
+    /// Create a drawing session with the finger-sized touch layout, as on a phone or tablet.
+    pub fn touch(width: u32, height: u32) -> Result<Self, &'static str> {
+        if !(320..=4096).contains(&width) || !(320..=4096).contains(&height) {
+            return Err("Unsupported Paintrs window dimensions.");
+        }
+        let mut paint = Paint::with_desktop(false);
+        paint.dims = p(width as i32, height as i32);
+        paint.set_touch(true);
+        let mut session = Self {
+            paint,
+            frame: Bitmap::new(width as i32, height as i32, BLACK),
+        };
+        session.render();
+        Ok(session)
+    }
+
     /// Move the pointer to a position in window coordinates.
     pub fn move_pointer(&mut self, x: i32, y: i32) {
         let point = p(x, y);

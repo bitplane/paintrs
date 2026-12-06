@@ -11,13 +11,23 @@ include = ["/src/**", "/assets/**", "/Cargo.toml", "/Cargo.lock", "/README.md", 
 keywords = ["paint", "bitmap", "drawing", "retro"]
 categories = ["graphics", "gui"]
 
+# The Android activity's native library. Plain `cargo` commands here build only the desktop app.
+[workspace]
+members = ["android/native"]
+
 [dependencies]
 flate2 = "1"
 fontdue = "0.9.3"
 image = { version = "0.25.10", default-features = false, features = ["bmp", "png", "ico", "jpeg", "gif", "tiff"] }
+dirs = "6"
+
+[target.'cfg(not(target_os = "android"))'.dependencies]
 softbuffer = { version = "0.4.8", default-features = false, features = ["x11", "x11-dlopen", "wayland", "wayland-dlopen"] }
 winit = { version = "0.30.13", default-features = false, features = ["rwh_06", "x11", "wayland", "wayland-dlopen"] }
-dirs = "6"
+
+[target.'cfg(target_os = "android")'.dependencies]
+softbuffer = { version = "0.4.8", default-features = false }
+winit = { version = "0.30.13", default-features = false, features = ["rwh_06", "android-native-activity"] }
 
 [target.'cfg(target_os = "macos")'.dependencies]
 objc2 = "0.5.2"
@@ -26,3 +36,11 @@ objc2-foundation = { version = "0.2.2", default-features = false, features = ["N
 
 [target.'cfg(windows)'.dependencies]
 windows-sys = { version = "0.61", features = ["Win32_Graphics_Gdi", "Win32_Graphics_Printing", "Win32_Storage_Xps", "Win32_System_DataExchange", "Win32_System_Memory", "Win32_System_Registry", "Win32_UI_Input_KeyboardAndMouse", "Win32_UI_WindowsAndMessaging"] }
+
+# The Android library: a release build, smaller and with no unwinding across the JNI boundary.
+[profile.android]
+inherits = "release"
+lto = true
+codegen-units = 1
+panic = "abort"
+strip = true

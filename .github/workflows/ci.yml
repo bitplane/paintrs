@@ -34,3 +34,27 @@ jobs:
           persist-credentials: false
       - run: cargo clippy --locked --all-targets -- -D warnings
       - run: cargo test --locked --all-targets
+
+  android:
+    runs-on: ubuntu-26.04
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: 21
+      - name: Set up Rust for Android
+        run: bash scripts/android-setup.sh
+      - name: Lint the Android build
+        run: cargo ndk -t arm64-v8a clippy --locked -p paintrs -p paintrs-android --all-targets -- -D warnings
+      - name: Build the APK
+        working-directory: android
+        # The release build runs R8 as a tagged release does; it is unsigned without the keys.
+        run: ./gradlew --console=plain assembleDebug assembleRelease
+      - uses: actions/upload-artifact@v6
+        with:
+          name: android-debug-apk
+          path: android/app/build/outputs/apk/debug/*.apk
+          if-no-files-found: error

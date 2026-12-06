@@ -46,10 +46,33 @@ pub struct Layout {
     pub palette: Rect,
     pub status: Rect,
     pub textbar: Rect,
+    /// Laid out for fingers: bigger tools, colours, menus and scroll bars.
+    pub touch: bool,
+    /// The thickness of a scroll bar and the size of its arrow buttons.
+    pub bar: i32,
+    /// The top-left tool button and the size of each.
+    tools: Point,
+    button: Point,
+    tool_columns: usize,
+    /// The tool's options, drawn at `zoom` times their size.
+    options: Rect,
+    zoom: i32,
+    /// The foreground and background colours.
+    stack: Rect,
+    /// The top-left colour, the size of each, and how many to a row.
+    chips: Point,
+    chip: Point,
+    chip_columns: usize,
 }
+
+/// The desktop's tool options panel, before a touch layout magnifies it.
+const OPTIONS: Point = Point { x: 54, y: 77 };
 
 impl Layout {
     pub fn new(app: &Paint) -> Self {
+        if app.touch {
+            return Self::touch(app);
+        }
         let frame = r(0, 0, app.dims.x, app.dims.y);
         let title = r(4, 4, frame.w - 8, 24);
         let menu = r(4, 29, frame.w - 8, 20);
@@ -65,40 +88,178 @@ impl Layout {
             frame.w - sidebar.right() - 7,
             palette.y - sidebar.y - 4,
         );
-        let view = r(canvas.x + 2, canvas.y + 2, canvas.w - 20, canvas.h - 20);
-        let vertical = r(view.right(), view.y, 16, view.h);
-        let horizontal = r(view.x, view.bottom(), view.w, 16);
         Self {
             frame,
             title,
             menu,
             sidebar,
             canvas,
-            view,
-            vertical,
-            horizontal,
+            view: Rect::default(),
+            vertical: Rect::default(),
+            horizontal: Rect::default(),
             palette,
             status,
             textbar,
+            touch: false,
+            bar: 16,
+            tools: p(sidebar.x + 5, sidebar.y + 8),
+            button: p(29, 27),
+            tool_columns: 2,
+            options: r(sidebar.x + 7, sidebar.y + 232, OPTIONS.x, OPTIONS.y),
+            zoom: 1,
+            stack: r(palette.x + 7, palette.y + 7, 39, 36),
+            chips: p(palette.x + 53, palette.y + 8),
+            chip: p(17, 17),
+            chip_columns: 14,
         }
+        .with_view()
+    }
+
+    /// The finger-sized layout. A wide screen keeps the desktop's arrangement, tools down the
+    /// left and colours along the bottom; a tall one gathers tools and colours under the picture.
+    fn touch(app: &Paint) -> Self {
+        let frame = r(0, 0, app.dims.x, app.dims.y);
+        let title = r(0, 0, frame.w, 0);
+        let menu = r(0, 0, frame.w, 32);
+        let text_row = i32::from(app.editor.tool == Tool::Text && app.text_bar) * 36;
+        let textbar = r(
+            menu.x + 4,
+            menu.bottom() + 4,
+            306.min(frame.w - 8),
+            text_row - 6,
+        );
+        let top = menu.bottom() + 2 + text_row;
+        let status_height = i32::from(app.status_bar) * 26;
+        let status = r(0, frame.h - status_height, frame.w, status_height);
+        let bottom = status.y;
+        let zoom = 2;
+        let options_size = p(OPTIONS.x * zoom, OPTIONS.y * zoom);
+        let columns = 4;
+        let rows = Tool::ALL.len().div_ceil(columns) as i32;
+        let (sidebar, button, options, palette, stack, chip, chip_columns);
+        if frame.w >= frame.h {
+            let room = bottom - top - options_size.y - 14;
+            let size = (room / rows).clamp(30, 44);
+            button = p(size, size);
+            sidebar = r(
+                0,
+                top,
+                if app.tool_box { size * 4 + 10 } else { 0 },
+                bottom - top,
+            );
+            options = r(
+                sidebar.x + (sidebar.w - options_size.x) / 2,
+                sidebar.y + 5 + size * rows + 6,
+                options_size.x,
+                options_size.y,
+            );
+            let height = if app.color_box { 74 } else { 0 };
+            palette = r(
+                sidebar.right(),
+                bottom - height,
+                frame.w - sidebar.right(),
+                height,
+            );
+            stack = r(palette.x + 8, palette.y + 8, 60, 60);
+            chip_columns = 14;
+            chip = p(((palette.w - 84) / 14).clamp(24, 44), 30);
+        } else {
+            let size = ((frame.w - options_size.x - 90) / columns as i32).clamp(30, 44);
+            button = p(size, size);
+            let panel = if app.tool_box { size * rows + 10 } else { 0 };
+            sidebar = r(0, bottom - panel, frame.w, panel);
+            options = r(
+                sidebar.x + size * 4 + 14,
+                sidebar.y + (sidebar.h - options_size.y) / 2,
+                options_size.x,
+                options_size.y,
+            );
+            chip_columns = 7;
+            chip = p(((frame.w - 84) / 7).min(48), 30);
+            let height = if app.color_box { chip.y * 4 + 12 } else { 0 };
+            palette = r(0, sidebar.y - height, frame.w, height);
+            stack = r(palette.x + 8, palette.y + (height - 60) / 2, 60, 60);
+        }
+        let canvas = if frame.w >= frame.h {
+            r(
+                sidebar.right() + 2,
+                top,
+                frame.w - sidebar.right() - 2,
+                palette.y - top - 1,
+            )
+        } else {
+            r(0, top, frame.w, palette.y - top - 1)
+        };
+        Self {
+            frame,
+            title,
+            menu,
+            sidebar,
+            canvas,
+            view: Rect::default(),
+            vertical: Rect::default(),
+            horizontal: Rect::default(),
+            palette,
+            status,
+            textbar,
+            touch: true,
+            bar: 22,
+            tools: if frame.w >= frame.h {
+                p(sidebar.x + 5, sidebar.y + 5)
+            } else {
+                p(sidebar.x + 6, sidebar.y + 5)
+            },
+            button,
+            tool_columns: columns,
+            options,
+            zoom,
+            stack,
+            chips: p(
+                stack.right() + 10,
+                palette.y + (palette.h - chip.y * (28 / chip_columns) as i32) / 2,
+            ),
+            chip,
+            chip_columns,
+        }
+        .with_view()
+    }
+
+    fn with_view(mut self) -> Self {
+        let canvas = self.canvas;
+        let bar = self.bar;
+        self.view = r(
+            canvas.x + 2,
+            canvas.y + 2,
+            canvas.w - bar - 4,
+            canvas.h - bar - 4,
+        );
+        self.vertical = r(self.view.right(), self.view.y, bar, self.view.h);
+        self.horizontal = r(self.view.x, self.view.bottom(), self.view.w, bar);
+        self
     }
     fn tool_button(&self, n: usize) -> Rect {
+        let columns = self.tool_columns;
         r(
-            self.sidebar.x + 5 + (n % 2) as i32 * 29,
-            self.sidebar.y + 8 + (n / 2) as i32 * 27,
-            29,
-            27,
+            self.tools.x + (n % columns) as i32 * self.button.x,
+            self.tools.y + (n / columns) as i32 * self.button.y,
+            self.button.x,
+            self.button.y,
         )
     }
-    fn options(&self) -> Rect {
-        r(self.sidebar.x + 7, self.sidebar.y + 232, 54, 77)
-    }
     fn palette_chip(&self, index: usize) -> Rect {
+        // The desktop's two rows of 14 become four rows of 7 on a narrow screen: dark colours
+        // above light ones either way.
+        let columns = self.chip_columns;
+        let (row, column) = if columns == 14 {
+            (index / 14, index % 14)
+        } else {
+            ((index / 14) * 2 + (index % 14) / columns, index % columns)
+        };
         r(
-            self.palette.x + 53 + (index % 14) as i32 * 17,
-            self.palette.y + 8 + (index / 14) as i32 * 17,
-            17,
-            17,
+            self.chips.x + column as i32 * self.chip.x,
+            self.chips.y + row as i32 * self.chip.y,
+            self.chip.x,
+            self.chip.y,
         )
     }
 }
@@ -154,6 +315,36 @@ impl Scene<'_> {
     }
     fn register(&mut self, rect: Rect, hit: Hit) {
         self.hits.push((rect, hit));
+    }
+    /// Draws at `zoom` times the size into `dest`, chunky pixels and all, with `draw` working
+    /// in unmagnified coordinates from the origin. Undrawn pixels leave what is beneath.
+    fn magnified(&mut self, dest: Rect, zoom: i32, draw: impl FnOnce(&mut Scene, Rect)) {
+        if zoom == 1 {
+            return draw(self, dest);
+        }
+        let area = r(0, 0, dest.w / zoom, dest.h / zoom);
+        let mut bitmap = Bitmap::new(area.w, area.h, HOLE);
+        let mut hits = Vec::new();
+        draw(
+            &mut Scene {
+                bitmap: &mut bitmap,
+                fonts: self.fonts,
+                hits: &mut hits,
+            },
+            area,
+        );
+        for y in 0..area.h * zoom {
+            for x in 0..area.w * zoom {
+                let color = bitmap.get(p(x / zoom, y / zoom));
+                if color != HOLE {
+                    self.pixel(p(dest.x + x, dest.y + y), color);
+                }
+            }
+        }
+        for (rect, hit) in hits {
+            let rect = r(rect.x * zoom, rect.y * zoom, rect.w * zoom, rect.h * zoom);
+            self.register(r(dest.x + rect.x, dest.y + rect.y, rect.w, rect.h), hit);
+        }
     }
     fn text(&mut self, rect: Rect, text: &str, color: Color, style: TextStyle) {
         let height = i32::from(style.size) + 2;
@@ -384,6 +575,10 @@ pub fn render(app: &mut Paint, target: &mut Bitmap) {
 
 fn window(s: &mut Scene, app: &Paint, l: &Layout, hover: Option<Hit>) {
     s.fill(l.frame, FACE);
+    if l.touch {
+        menu_bar(s, app, l, hover);
+        return;
+    }
     s.edge(l.frame, LIGHT, DARK);
     s.edge(l.frame.inset(1), MID, SHADOW);
     s.edge(l.frame.inset(2), FACE, FACE);
@@ -444,28 +639,7 @@ fn window(s: &mut Scene, app: &Paint, l: &Layout, hover: Option<Hit>) {
         }
         s.register(button, hit);
     }
-    for (index, label) in ["File", "Edit", "View", "Image", "Colors", "Help"]
-        .into_iter()
-        .enumerate()
-    {
-        let rect = menu_label(l, index);
-        let on = app.menu == Some(index);
-        if on {
-            s.fill(rect, SELECT);
-        } else if hover == Some(Hit::Menu(index)) {
-            s.edge(rect, LIGHT, SHADOW);
-        }
-        let color = if on { WHITE } else { TEXT };
-        let area = r(rect.x + 9, rect.y + 1, rect.w - 14, rect.h - 2);
-        s.text(area, label, color, NORMAL);
-        if app.menu.is_some() || app.mods.alt_key() {
-            let width = s.fonts.measure(&label[..1], NORMAL);
-            s.h(area.x, area.y + area.h - 3, width, color);
-        }
-        s.register(rect, Hit::Menu(index));
-    }
-    s.h(l.menu.x, l.menu.bottom(), l.menu.w, SHADOW);
-    s.h(l.menu.x, l.menu.bottom() + 1, l.menu.w, MID);
+    menu_bar(s, app, l, hover);
     if !app.maximized {
         let w = l.frame.w;
         let h = l.frame.h;
@@ -484,10 +658,41 @@ fn window(s: &mut Scene, app: &Paint, l: &Layout, hover: Option<Hit>) {
     }
 }
 
+fn menu_bar(s: &mut Scene, app: &Paint, l: &Layout, hover: Option<Hit>) {
+    for (index, label) in ["File", "Edit", "View", "Image", "Colors", "Help"]
+        .into_iter()
+        .enumerate()
+    {
+        let rect = menu_label(l, index);
+        let on = app.menu == Some(index);
+        if on {
+            s.fill(rect, SELECT);
+        } else if hover == Some(Hit::Menu(index)) {
+            s.edge(rect, LIGHT, SHADOW);
+        }
+        let color = if on { WHITE } else { TEXT };
+        let pad = if l.touch { 12 } else { 9 };
+        let area = r(rect.x + pad, rect.y + 1, rect.w - pad - 5, rect.h - 2);
+        s.text(area, label, color, NORMAL);
+        if app.menu.is_some() || app.mods.alt_key() {
+            let width = s.fonts.measure(&label[..1], NORMAL);
+            s.h(area.x, area.y + area.h - 3, width, color);
+        }
+        s.register(rect, Hit::Menu(index));
+    }
+    s.h(l.menu.x, l.menu.bottom(), l.menu.w, SHADOW);
+    s.h(l.menu.x, l.menu.bottom() + 1, l.menu.w, MID);
+}
+
 fn tools(s: &mut Scene, app: &Paint, l: &Layout, hover: Option<Hit>) {
     let panel = l.sidebar;
-    s.v(panel.right() - 1, panel.y + 2, panel.h - 3, SHADOW);
-    s.v(panel.right(), panel.y + 2, panel.h - 3, MID);
+    if l.touch && panel.w == l.frame.w {
+        s.h(panel.x, panel.y, panel.w, SHADOW);
+        s.h(panel.x, panel.y + 1, panel.w, LIGHT);
+    } else {
+        s.v(panel.right() - 1, panel.y + 2, panel.h - 3, SHADOW);
+        s.v(panel.right(), panel.y + 2, panel.h - 3, MID);
+    }
     for (n, tool) in Tool::ALL.into_iter().enumerate() {
         let button = l.tool_button(n);
         let selected = app.editor.tool == tool;
@@ -504,14 +709,26 @@ fn tools(s: &mut Scene, app: &Paint, l: &Layout, hover: Option<Hit>) {
                 },
             );
         }
-        let pt = p(
-            button.x + 7 + i32::from(selected),
-            button.y + 5 + i32::from(selected),
-        );
-        tool_icon(s, tool, pt);
+        let shift = i32::from(selected);
+        if l.touch {
+            let icon = r(
+                button.x + (button.w - 32) / 2 + 1 + shift,
+                button.y + (button.h - 32) / 2 + shift,
+                32,
+                32,
+            );
+            s.magnified(icon, 2, |s, area| tool_icon(s, tool, area.origin()));
+        } else {
+            tool_icon(s, tool, p(button.x + 7 + shift, button.y + 5 + shift));
+        }
         s.register(button, Hit::Tool(tool));
     }
-    let options = l.options();
+    s.magnified(l.options, l.zoom, |s, options| {
+        tool_options(s, app, options)
+    });
+}
+
+fn tool_options(s: &mut Scene, app: &Paint, options: Rect) {
     s.pressed(options, FACE);
     let inset = options.inset(3);
     let ed = &app.editor;
@@ -837,11 +1054,22 @@ fn palette(s: &mut Scene, app: &Paint, l: &Layout) {
     let y = l.palette.y;
     s.h(l.palette.x, y + 1, l.palette.w, SHADOW);
     s.h(l.palette.x, y + 2, l.palette.w, LIGHT);
-    let stack = r(l.palette.x + 7, y + 7, 39, 36);
+    let stack = l.stack;
     s.pressed(stack, 0xdcd8e0);
     s.checkered(stack.inset(2), 0xdad7e0, 0xeae7ee);
-    s.raised(r(stack.x + 15, stack.y + 13, 19, 19), app.editor.bg);
-    s.raised(r(stack.x + 5, stack.y + 4, 19, 19), app.editor.fg);
+    // Two overlapping squares, each about half the box: the background behind and below.
+    let size = stack.h * 19 / 36;
+    let (dx, dy) = (stack.w * 5 / 39, stack.h * 4 / 36);
+    s.raised(
+        r(
+            stack.right() - dx - size,
+            stack.bottom() - dy - size,
+            size,
+            size,
+        ),
+        app.editor.bg,
+    );
+    s.raised(r(stack.x + dx, stack.y + dy, size, size), app.editor.fg);
     s.register(stack, Hit::EditColor);
     for (index, &raw) in app.editor.palette.iter().enumerate() {
         let chip = l.palette_chip(index);
@@ -1017,7 +1245,7 @@ fn status(s: &mut Scene, app: &Paint, l: &Layout, hover: Option<Hit>, pixel: Opt
         TEXT,
         SMALL,
     );
-    if !app.maximized {
+    if !app.maximized && !l.touch {
         let pt = p(row.right() - 3, row.bottom() - 3);
         for n in [4, 8, 12] {
             s.line(p(pt.x - n, pt.y), p(pt.x, pt.y - n), SHADOW);
@@ -1095,7 +1323,7 @@ fn canvas(s: &mut Scene, app: &Paint, l: &Layout, bitmap: &Bitmap) {
             let mark = r(point.x - 2, point.y - 2, 5, 5).intersect(view);
             s.fill(mark, OUTLINE);
             s.fill(r(point.x - 1, point.y - 1, 3, 3).intersect(view), LIGHT);
-            s.register(mark, Hit::SelectionHandle(dir));
+            s.register(grip(l, point).intersect(view), Hit::SelectionHandle(dir));
         }
     } else if app.editor.can_resize_canvas() {
         for (at, w, h) in [
@@ -1103,7 +1331,11 @@ fn canvas(s: &mut Scene, app: &Paint, l: &Layout, bitmap: &Bitmap) {
             (p(art.x + art.w / 2, art.bottom() + 3), false, true),
             (p(art.right() + 3, art.bottom() + 3), true, true),
         ] {
-            let handle = r(at.x - 3, at.y - 3, 7, 7);
+            let handle = if l.touch {
+                grip(l, at)
+            } else {
+                r(at.x - 3, at.y - 3, 7, 7)
+            };
             if view.contains(at) {
                 s.fill(r(at.x - 2, at.y - 2, 5, 5).intersect(view), OUTLINE);
                 s.fill(r(at.x - 1, at.y - 1, 3, 3).intersect(view), LIGHT);
@@ -1133,9 +1365,15 @@ fn canvas(s: &mut Scene, app: &Paint, l: &Layout, bitmap: &Bitmap) {
             });
         }
     }
-    scroll(s, app, l.vertical, true);
-    scroll(s, app, l.horizontal, false);
-    s.raised(r(l.vertical.x, l.horizontal.y, 16, 16), FACE);
+    scroll(s, app, l, l.vertical, true);
+    scroll(s, app, l, l.horizontal, false);
+    s.raised(r(l.vertical.x, l.horizontal.y, l.bar, l.bar), FACE);
+}
+
+/// Where a finger can catch a handle at `at`: a mouse needs only the handle itself.
+fn grip(l: &Layout, at: Point) -> Rect {
+    let n = if l.touch { 11 } else { 2 };
+    r(at.x - n, at.y - n, 2 * n + 1, 2 * n + 1)
 }
 
 pub fn thumb(app: &Paint, vertical: bool) -> Rect {
@@ -1147,18 +1385,19 @@ pub fn thumb(app: &Paint, vertical: bool) -> Rect {
     } else {
         (l.horizontal, l.view.w, bitmap.w, app.origin.x, max.x)
     };
-    let length = (span - 32).max(1);
+    let bar = l.bar;
+    let length = (span - 2 * bar).max(1);
     let n = if end == 0 {
         length
     } else {
         ((length as i64 * span as i64) / (total as i64 * app.zoom as i64))
-            .clamp(16.min(length) as i64, length as i64) as i32
+            .clamp(bar.min(length) as i64, length as i64) as i32
     };
     let offset = if end > 0 { (length - n) * at / end } else { 0 };
     if vertical {
-        r(track.x, track.y + 16 + offset, 16, n)
+        r(track.x, track.y + bar + offset, bar, n)
     } else {
-        r(track.x + 16 + offset, track.y, n, 16)
+        r(track.x + bar + offset, track.y, n, bar)
     }
 }
 
@@ -1174,17 +1413,18 @@ fn arrow(s: &mut Scene, rect: Rect, dir: usize, color: Color) {
         }
     }
 }
-fn scroll(s: &mut Scene, app: &Paint, rect: Rect, vertical: bool) {
+fn scroll(s: &mut Scene, app: &Paint, l: &Layout, rect: Rect, vertical: bool) {
     s.checkered(rect, 0xd3d0db, 0xe6e3eb);
-    let max = app.max_scroll(app.layout().view);
+    let max = app.max_scroll(l.view);
+    let bar = l.bar;
     let enabled = if vertical { max.y > 0 } else { max.x > 0 };
     for ends in [false, true] {
         let at = if vertical {
-            p(rect.x, if ends { rect.bottom() - 16 } else { rect.y })
+            p(rect.x, if ends { rect.bottom() - bar } else { rect.y })
         } else {
-            p(if ends { rect.right() - 16 } else { rect.x }, rect.y)
+            p(if ends { rect.right() - bar } else { rect.x }, rect.y)
         };
-        let button = r(at.x, at.y, 16, 16);
+        let button = r(at.x, at.y, bar, bar);
         s.raised(button, FACE);
         let dir = match (vertical, ends) {
             (false, false) => 1,
@@ -1207,9 +1447,9 @@ fn scroll(s: &mut Scene, app: &Paint, rect: Rect, vertical: bool) {
     }
     if enabled {
         let track = if vertical {
-            r(rect.x, rect.y + 16, rect.w, rect.h - 32)
+            r(rect.x, rect.y + bar, rect.w, rect.h - 2 * bar)
         } else {
-            r(rect.x + 16, rect.y, rect.w - 32, rect.h)
+            r(rect.x + bar, rect.y, rect.w - 2 * bar, rect.h)
         };
         s.register(track, Hit::Track(vertical));
         let block = thumb(app, vertical);
@@ -1270,9 +1510,20 @@ pub struct MenuItem {
     checked: bool,
 }
 impl MenuItem {
-    fn height(&self) -> i32 {
-        if self.hit.is_some() { 22 } else { 8 }
+    fn height(&self, row: i32) -> i32 {
+        if self.hit.is_some() { row } else { 8 }
     }
+}
+
+/// How tall a menu's rows are: finger sized on a touch screen, as far as the screen allows.
+fn row_height(l: &Layout, entries: &[MenuItem]) -> i32 {
+    if !l.touch {
+        return 22;
+    }
+    let rows = entries.iter().filter(|e| e.hit.is_some()).count().max(1) as i32;
+    let separators = entries.len() as i32 - rows;
+    let room = l.frame.h - l.menu.bottom() - 10 - separators * 8;
+    (room / rows).clamp(22, 34)
 }
 
 pub fn menu_items(app: &Paint, index: usize, sub: bool) -> Vec<MenuItem> {
@@ -1335,6 +1586,21 @@ pub fn menu_items(app: &Paint, index: usize, sub: bool) -> Vec<MenuItem> {
                 }
             }
             entries.extend([sep(), item("Exit", "Alt+F4", Exit)]);
+            if !app.desktop_commands {
+                // No printers, wallpaper or quitting: Android looks after those itself.
+                entries.retain(|entry| {
+                    !matches!(
+                        entry.hit,
+                        Some(Hit::Invoke(
+                            Preview | PageSetup | Print | Wallpaper(_) | Exit
+                        ))
+                    )
+                });
+                entries.dedup_by(|a, b| a.hit.is_none() && b.hit.is_none());
+                if entries.last().is_some_and(|entry| entry.hit.is_none()) {
+                    entries.pop();
+                }
+            }
             entries
         }
         1 => vec![
@@ -1388,12 +1654,18 @@ pub fn menu_items(app: &Paint, index: usize, sub: bool) -> Vec<MenuItem> {
 }
 
 fn menu_label(l: &Layout, index: usize) -> Rect {
-    const X: [i32; 6] = [0, 39, 79, 124, 177, 231];
-    const W: [i32; 6] = [39, 40, 45, 53, 54, 43];
+    const X: [i32; 7] = [0, 39, 79, 124, 177, 231, 274];
+    // A touch screen spreads the labels out by up to a quarter, as far as its width allows.
+    let span = if l.touch {
+        (l.menu.w - 8).min(X[6] * 5 / 4)
+    } else {
+        X[6]
+    };
+    let at = |i: usize| X[i] * span / X[6];
     r(
-        l.menu.x + 4 + X[index],
+        l.menu.x + 4 + at(index),
         l.menu.y + 1,
-        W[index],
+        at(index + 1) - at(index),
         l.menu.h - 2,
     )
 }
@@ -1411,34 +1683,44 @@ fn menu_rect(app: &Paint, n: usize, entries: &[MenuItem]) -> Rect {
     } else {
         l.menu.bottom()
     };
-    let height = entries.iter().map(MenuItem::height).sum::<i32>() + 6;
-    r(x.min(l.frame.w - widths[n] - 8), y, widths[n], height)
+    let row = row_height(&l, entries);
+    let height = entries.iter().map(|e| e.height(row)).sum::<i32>() + 6;
+    r(
+        x.min(l.frame.w - widths[n] - 8).max(0),
+        y,
+        widths[n],
+        height,
+    )
 }
 
 pub fn zoom_menu_rect(app: &Paint) -> Rect {
+    let l = app.layout();
     let entries = menu_items(app, 2, false);
     let main = menu_rect(app, 2, &entries);
+    let row = row_height(&l, &entries);
     let y = main.y
         + 3
         + entries
             .iter()
             .take_while(|e| e.hit != Some(Hit::MenuZoom))
-            .map(MenuItem::height)
+            .map(|e| e.height(row))
             .sum::<i32>();
     let w = 191;
-    let h = menu_items(app, 2, true)
-        .iter()
-        .map(MenuItem::height)
-        .sum::<i32>()
-        + 6;
-    r(main.right() - 3, y - 3, w, h)
+    let sub = menu_items(app, 2, true);
+    let row = row_height(&l, &sub);
+    let h = sub.iter().map(|e| e.height(row)).sum::<i32>() + 6;
+    // A narrow screen has no room beside the menu, so the submenu covers part of it.
+    let x = (main.right() - 3).min(l.frame.w - w).max(0);
+    r(x, (y - 3).min(l.frame.h - h).max(0), w, h)
 }
 
 fn popup(s: &mut Scene, app: &Paint, n: usize, hover: Option<Hit>) {
+    let l = app.layout();
     let entries = menu_items(app, n, false);
     let bounds = menu_rect(app, n, &entries);
     menu_rows(
         s,
+        &l,
         bounds,
         &entries,
         if app.zoom_menu { None } else { app.menu_index },
@@ -1448,6 +1730,7 @@ fn popup(s: &mut Scene, app: &Paint, n: usize, hover: Option<Hit>) {
     if app.zoom_menu && n == 2 {
         menu_rows(
             s,
+            &l,
             zoom_menu_rect(app),
             &menu_items(app, n, true),
             app.menu_index,
@@ -1459,6 +1742,7 @@ fn popup(s: &mut Scene, app: &Paint, n: usize, hover: Option<Hit>) {
 
 fn menu_rows(
     s: &mut Scene,
+    l: &Layout,
     bounds: Rect,
     entries: &[MenuItem],
     active: Option<usize>,
@@ -1468,8 +1752,9 @@ fn menu_rows(
     s.fill(r(bounds.x + 3, bounds.y + 3, bounds.w, bounds.h), DARK);
     s.raised(bounds, FACE);
     let mut y = bounds.y + 3;
+    let height = row_height(l, entries);
     for (i, item) in entries.iter().enumerate() {
-        let row = r(bounds.x + 3, y, bounds.w - 6, item.height());
+        let row = r(bounds.x + 3, y, bounds.w - 6, item.height(height));
         y += row.h;
         let Some(hit) = item.hit else {
             s.h(row.x + 3, row.y + 3, row.w - 6, SHADOW);
@@ -1489,9 +1774,10 @@ fn menu_rows(
             s.fill(row, SELECT);
         }
         if item.checked {
-            s.line(p(row.x + 5, row.y + 11), p(row.x + 8, row.y + 14), color);
-            s.line(p(row.x + 8, row.y + 14), p(row.x + 14, row.y + 7), color);
-            s.line(p(row.x + 8, row.y + 15), p(row.x + 14, row.y + 8), color);
+            let mid = row.y + row.h / 2;
+            s.line(p(row.x + 5, mid), p(row.x + 8, mid + 3), color);
+            s.line(p(row.x + 8, mid + 3), p(row.x + 14, mid - 4), color);
+            s.line(p(row.x + 8, mid + 4), p(row.x + 14, mid - 3), color);
         }
         s.text(
             r(row.x + 21, row.y, row.w - 25, row.h),
@@ -1499,7 +1785,7 @@ fn menu_rows(
             color,
             NORMAL,
         );
-        if !item.keys.is_empty() {
+        if !item.keys.is_empty() && !l.touch {
             let w = s.fonts.measure(item.keys, SMALL);
             s.text(
                 r(row.right() - 12 - w, row.y, w, row.h),
@@ -1509,7 +1795,12 @@ fn menu_rows(
             );
         }
         if hit == Hit::MenuZoom {
-            arrow(s, r(row.right() - 19, row.y + 3, 16, 16), 0, color);
+            arrow(
+                s,
+                r(row.right() - 19, row.y + (row.h - 16) / 2, 16, 16),
+                0,
+                color,
+            );
         }
         if item.enabled {
             s.register(row, hit);
@@ -1604,7 +1895,10 @@ fn dialogs(s: &mut Scene, app: &Paint, l: &Layout, dialog: &Dialog, image: &Bitm
             );
             s.wrapped(
                 r(bounds.x + 27, bounds.y + 91, 283, 53),
-                "A classic bitmap editor.\nVersion 0.1.0",
+                concat!(
+                    "A classic bitmap editor.\nVersion ",
+                    env!("CARGO_PKG_VERSION")
+                ),
                 TEXT,
             );
             s.button(

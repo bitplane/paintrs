@@ -1,14 +1,16 @@
-use crate::app::{self, Paint, WindowAction};
+use crate::app::{self, Hit, Paint, WindowAction};
 use crate::raster::{BLACK, Bitmap, p};
 use crate::ui;
 use std::num::NonZeroU32;
-use std::path::PathBuf;
 use std::rc::Rc;
-use std::time::Instant;
+use std::time::{Duration, Instant};
 use winit::application::ApplicationHandler;
-use winit::dpi::PhysicalSize;
-use winit::event::{ElementState, Ime, MouseButton, MouseScrollDelta, WindowEvent};
+use winit::dpi::{PhysicalPosition, PhysicalSize};
+use winit::event::{
+    ElementState, Ime, MouseButton, MouseScrollDelta, Touch, TouchPhase, WindowEvent,
+};
 use winit::event_loop::{ActiveEventLoop, ControlFlow, EventLoop};
+use winit::keyboard::{Key, NamedKey};
 use winit::window::{Fullscreen, Icon, Window, WindowId};
 
 struct Platform {
@@ -19,16 +21,29 @@ struct Platform {
     size: PhysicalSize<u32>,
     title: String,
     full_screen: bool,
+    ime: bool,
+    /// Where the UI sits inside the window, in physical pixels, clear of cutouts and system bars.
+    inset: (u32, u32, u32, u32),
     #[cfg(target_os = "macos")]
     resize: Option<MacResize>,
 }
 
 impl Platform {
-    fn new(event_loop: &ActiveEventLoop, title: String) -> Result<Self, String> {
-        let scale = std::env::var("PAINTRS_SCALE")
+    fn new(event_loop: &ActiveEventLoop, title: String, touch: bool) -> Result<Self, String> {
+        let forced = std::env::var("PAINTRS_SCALE")
             .ok()
             .and_then(|raw| raw.parse::<u32>().ok())
-            .filter(|n| (1..=3).contains(n))
+            .filter(|n| (1..=4).contains(n));
+        let scale = forced
+            .or_else(|| {
+                // A touch screen keeps one UI pixel near one density-independent pixel, so the
+                // touch layout's controls come out finger sized.
+                touch.then(|| {
+                    event_loop
+                        .primary_monitor()
+                        .map_or(1, |m| m.scale_factor().round().clamp(1.0, 4.0) as u32)
+                })
+            })
             .unwrap_or_else(|| {
                 event_loop.primary_monitor().map_or(1, |m| {
                     let size = m.size();
@@ -57,7 +72,11 @@ impl Platform {
             .with_title(&title)
             .with_decorations(false)
             .with_inner_size(desired)
-            .with_min_inner_size(PhysicalSize::new(600 * scale, 475 * scale))
+            .with_min_inner_size(if touch {
+                PhysicalSize::new(320 * scale, 320 * scale)
+            } else {
+                PhysicalSize::new(600 * scale, 475 * scale)
+            })
             .with_window_icon(Icon::from_rgba(ui::icon(), 16, 16).ok());
         let window = Rc::new(
             event_loop
@@ -76,9 +95,33 @@ impl Platform {
             size,
             title,
             full_screen: false,
+            ime: false,
+            inset: (0, 0, 0, 0),
             #[cfg(target_os = "macos")]
             resize: None,
         })
+    }
+
+    /// The UI's top-left corner in the window and its size, in UI pixels.
+    fn area(&self) -> (i32, i32, i32, i32) {
+        let (left, top, right, bottom) = self.inset;
+        let width = self.size.width.saturating_sub(left + right);
+        let height = self.size.height.saturating_sub(top + bottom);
+        (
+            left.div_ceil(self.scale) as i32,
+            top.div_ceil(self.scale) as i32,
+            (width / self.scale).max(1) as i32,
+            (height / self.scale).max(1) as i32,
+        )
+    }
+
+    fn local(&self, position: PhysicalPosition<f64>) -> crate::raster::Point {
+        let (left, top, _, _) = self.area();
+        let scale = f64::from(self.scale);
+        p(
+            (position.x / scale).floor() as i32 - left,
+            (position.y / scale).floor() as i32 - top,
+        )
     }
 
     fn render(&mut self, app: &mut Paint) -> Result<(), softbuffer::SoftBufferError> {
@@ -89,8 +132,11 @@ impl Platform {
             return Ok(());
         };
         self.surface.resize(w, h)?;
-        let width = self.size.width.div_ceil(self.scale) as i32;
-        let height = self.size.height.div_ceil(self.scale) as i32;
+        #[cfg(target_os = "android")]
+        {
+            self.inset = android_inset();
+        }
+        let (left, top, width, height) = self.area();
         if (width, height) != (self.frame.w, self.frame.h) {
             self.frame = Bitmap::new(width, height, BLACK);
             app.dims = p(width, height);
@@ -99,18 +145,28 @@ impl Platform {
         app.maximized = self.window.is_maximized();
         ui::render(app, &mut self.frame);
         let mut displayed = self.surface.buffer_mut()?;
-        if self.scale == 1 {
+        if self.scale == 1 && (left, top) == (0, 0) && width as u32 == self.size.width {
             displayed.copy_from_slice(&self.frame.pixels);
         } else {
             let stride = width as usize;
             let scale = self.scale as usize;
+            let (left, top) = (left as usize * scale, top as usize * scale);
+            let (right, bottom) = (left + stride * scale, top + height as usize * scale);
             for (y, row) in displayed
                 .chunks_exact_mut(self.size.width as usize)
                 .enumerate()
             {
-                let start = (y / scale) * stride;
+                if !(top..bottom).contains(&y) {
+                    row.fill(BLACK);
+                    continue;
+                }
+                let start = ((y - top) / scale) * stride;
                 for (x, target) in row.iter_mut().enumerate() {
-                    *target = self.frame.pixels[start + x / scale];
+                    *target = if (left..right).contains(&x) {
+                        self.frame.pixels[start + (x - left) / scale]
+                    } else {
+                        BLACK
+                    };
                 }
             }
         }
@@ -202,16 +258,206 @@ impl MacResize {
     }
 }
 
+/// How long a finger must rest on a colour before it picks the background colour instead.
+const LONG_PRESS: Duration = Duration::from_millis(450);
+/// How long a finger on the canvas waits for a second finger before it starts to draw.
+const SETTLE: Duration = Duration::from_millis(90);
+/// How far, in UI pixels, a finger on the canvas may move before it starts to draw anyway.
+const SLOP: i32 = 6;
+
+/// Turns fingers into the pointer presses the editor understands: one finger draws or presses,
+/// two fingers pan and pinch-zoom the picture, and a long press on a colour is a right-click.
+#[derive(Default)]
+struct Touches {
+    fingers: Vec<(u64, crate::raster::Point)>,
+    state: TouchState,
+}
+
+#[derive(Default)]
+enum TouchState {
+    #[default]
+    Idle,
+    /// A finger is down but nothing has been pressed yet: it may become a tap, a long press, a
+    /// stroke or the first of two fingers.
+    Waiting {
+        at: crate::raster::Point,
+        since: Instant,
+        canvas: bool,
+    },
+    /// The pointer is pressed and follows the finger.
+    Pressing,
+    /// Two fingers hold the picture: the pixel under their midpoint stays under it.
+    Holding {
+        anchor: crate::raster::Point,
+        spread: f64,
+        zoom: i32,
+    },
+    /// Every finger must lift before the next gesture starts.
+    Done,
+}
+
+impl Touches {
+    fn deadline(&self) -> Option<Instant> {
+        match self.state {
+            TouchState::Waiting { since, canvas, .. } => {
+                Some(since + if canvas { SETTLE } else { LONG_PRESS })
+            }
+            _ => None,
+        }
+    }
+
+    fn midpoint(&self) -> (crate::raster::Point, f64) {
+        let [(_, a), (_, b), ..] = self.fingers[..] else {
+            return (p(0, 0), 1.0);
+        };
+        let spread = f64::from(a.x - b.x).hypot(f64::from(a.y - b.y)).max(1.0);
+        (p((a.x + b.x) / 2, (a.y + b.y) / 2), spread)
+    }
+
+    fn press(app: &mut Paint, at: crate::raster::Point, right: bool) {
+        app.pointer_moved(at);
+        app.pointer_down(right);
+    }
+
+    fn lift(app: &mut Paint, at: crate::raster::Point, right: bool) {
+        app.pointer_moved(at);
+        app.pointer_up(right);
+        // A finger leaves nothing hovering behind it.
+        app.pointer_moved(p(-1, -1));
+    }
+
+    /// Starts the waiting press if its time is up: a stroke on the canvas, a right-click elsewhere.
+    fn tick(&mut self, app: &mut Paint, now: Instant) -> bool {
+        let TouchState::Waiting { at, since, canvas } = self.state else {
+            return false;
+        };
+        if now < since + if canvas { SETTLE } else { LONG_PRESS } {
+            return false;
+        }
+        if canvas {
+            Self::press(app, at, false);
+            if let Some(&(_, finger)) = self.fingers.first() {
+                app.pointer_moved(finger);
+            }
+            self.state = TouchState::Pressing;
+        } else {
+            Self::press(app, at, true);
+            Self::lift(app, at, true);
+            self.state = TouchState::Done;
+        }
+        true
+    }
+
+    fn touch(&mut self, app: &mut Paint, id: u64, phase: TouchPhase, at: crate::raster::Point) {
+        let now = Instant::now();
+        match phase {
+            TouchPhase::Started => {
+                self.fingers.retain(|&(old, _)| old != id);
+                self.fingers.push((id, at));
+                match self.state {
+                    TouchState::Idle if self.fingers.len() == 1 => {
+                        let hit = app.hit(at);
+                        let waits = app.dialog.is_none()
+                            && app.menu.is_none()
+                            && matches!(hit, Some(Hit::Canvas | Hit::Color(_)));
+                        if waits {
+                            self.state = TouchState::Waiting {
+                                at,
+                                since: now,
+                                canvas: hit == Some(Hit::Canvas),
+                            };
+                        } else {
+                            Self::press(app, at, false);
+                            self.state = TouchState::Pressing;
+                        }
+                    }
+                    TouchState::Waiting { canvas: true, .. } if self.fingers.len() == 2 => {
+                        let (middle, spread) = self.midpoint();
+                        self.state = TouchState::Holding {
+                            anchor: app.pixel(middle),
+                            spread,
+                            zoom: app.zoom,
+                        };
+                    }
+                    TouchState::Pressing => {
+                        // A second finger after drawing began ends the stroke where it is.
+                        let first = self.fingers[0].1;
+                        Self::lift(app, first, false);
+                        self.state = TouchState::Done;
+                    }
+                    TouchState::Waiting { .. } => self.state = TouchState::Done,
+                    _ => {}
+                }
+            }
+            TouchPhase::Moved => {
+                let Some(finger) = self.fingers.iter_mut().find(|(old, _)| *old == id) else {
+                    return;
+                };
+                finger.1 = at;
+                match self.state {
+                    TouchState::Waiting {
+                        at: start, canvas, ..
+                    } if (at.x - start.x).abs() > SLOP || (at.y - start.y).abs() > SLOP => {
+                        if canvas {
+                            Self::press(app, start, false);
+                            app.pointer_moved(at);
+                            self.state = TouchState::Pressing;
+                        } else {
+                            self.state = TouchState::Done;
+                        }
+                    }
+                    TouchState::Pressing if self.fingers.first().is_some_and(|f| f.0 == id) => {
+                        app.pointer_moved(at);
+                    }
+                    TouchState::Holding {
+                        anchor,
+                        spread,
+                        zoom,
+                    } if self.fingers.len() >= 2 => {
+                        let (middle, now_spread) = self.midpoint();
+                        let factor = (f64::from(zoom) * now_spread / spread).round() as i32;
+                        app.hold(anchor, middle, factor);
+                    }
+                    _ => {}
+                }
+            }
+            TouchPhase::Ended | TouchPhase::Cancelled => {
+                let cancelled = phase == TouchPhase::Cancelled;
+                self.fingers.retain(|&(old, _)| old != id);
+                match self.state {
+                    TouchState::Waiting { at: start, .. } if !cancelled => {
+                        Self::press(app, start, false);
+                        Self::lift(app, at, false);
+                        self.state = TouchState::Done;
+                    }
+                    TouchState::Pressing => {
+                        Self::lift(app, at, false);
+                        self.state = TouchState::Done;
+                    }
+                    TouchState::Holding { .. } | TouchState::Waiting { .. } => {
+                        self.state = TouchState::Done
+                    }
+                    _ => {}
+                }
+                if self.fingers.is_empty() {
+                    self.state = TouchState::Idle;
+                }
+            }
+        }
+    }
+}
+
 struct Desktop {
     app: Paint,
     platform: Option<Platform>,
+    touches: Touches,
     error: Option<String>,
 }
 
 impl ApplicationHandler for Desktop {
     fn resumed(&mut self, event_loop: &ActiveEventLoop) {
         if self.platform.is_none() {
-            match Platform::new(event_loop, self.app.title()) {
+            match Platform::new(event_loop, self.app.title(), self.app.touch) {
                 Ok(platform) => {
                     platform.window.request_redraw();
                     self.platform = Some(platform);
@@ -221,6 +467,19 @@ impl ApplicationHandler for Desktop {
                     event_loop.exit();
                 }
             }
+        }
+    }
+
+    fn suspended(&mut self, _event_loop: &ActiveEventLoop) {
+        // Android takes the window's surface away while the app is in the background.
+        self.app.lost_focus();
+        self.touches = Touches::default();
+        self.platform = None;
+    }
+
+    fn user_event(&mut self, _event_loop: &ActiveEventLoop, (): ()) {
+        if let Some(platform) = &self.platform {
+            platform.window.request_redraw();
         }
     }
 
@@ -258,14 +517,19 @@ impl ApplicationHandler for Desktop {
                 if let Some(resize) = &platform.resize {
                     resize.update(&platform.window, platform.scale);
                 }
-                let scale = f64::from(platform.scale);
-                self.app.pointer_moved(p(
-                    (position.x / scale).floor() as i32,
-                    (position.y / scale).floor() as i32,
-                ));
+                self.app.pointer_moved(platform.local(position));
             }
             WindowEvent::CursorLeft { .. } if self.app.editor.gesture.is_none() => {
                 self.app.pointer_moved(p(-1, -1))
+            }
+            WindowEvent::Touch(Touch {
+                phase,
+                location,
+                id,
+                ..
+            }) => {
+                let at = platform.local(location);
+                self.touches.touch(&mut self.app, id, phase, at);
             }
             WindowEvent::MouseInput {
                 button: button @ (MouseButton::Left | MouseButton::Right),
@@ -296,7 +560,14 @@ impl ApplicationHandler for Desktop {
             }
             WindowEvent::ModifiersChanged(modifiers) => self.app.mods = modifiers.state(),
             WindowEvent::KeyboardInput { event, .. } if event.state == ElementState::Pressed => {
-                self.app.key(&event.logical_key, event.text.as_deref());
+                // Android's back button closes whatever is open, as Escape does.
+                let key = match event.logical_key {
+                    Key::Named(NamedKey::BrowserBack | NamedKey::GoBack) => {
+                        Key::Named(NamedKey::Escape)
+                    }
+                    key => key,
+                };
+                self.app.key(&key, event.text.as_deref());
             }
             WindowEvent::Ime(Ime::Commit(text)) => {
                 self.app.ime.clear();
@@ -312,33 +583,57 @@ impl ApplicationHandler for Desktop {
                 Some(app::Dialog::File(_) | app::Dialog::Form(_))
             );
         if accepts_text && self.app.ime.is_empty() {
+            let (left, top, _, _) = platform.area();
             platform.window.set_ime_cursor_area(
-                winit::dpi::PhysicalPosition::new(
-                    self.app.pointer.x * platform.scale as i32,
-                    self.app.pointer.y * platform.scale as i32,
+                PhysicalPosition::new(
+                    (self.app.pointer.x + left) * platform.scale as i32,
+                    (self.app.pointer.y + top) * platform.scale as i32,
                 ),
                 PhysicalSize::new(1, 18 * platform.scale),
             );
         }
-        platform.window.set_ime_allowed(accepts_text);
+        if platform.ime != accepts_text {
+            platform.ime = accepts_text;
+            platform.window.set_ime_allowed(accepts_text);
+        }
         platform.synchronize(&mut self.app, event_loop);
         platform.window.request_redraw();
     }
 
     fn about_to_wait(&mut self, event_loop: &ActiveEventLoop) {
-        if self.app.animate(Instant::now())
+        let now = Instant::now();
+        let touched = self.touches.tick(&mut self.app, now);
+        if (self.app.animate(now) || touched)
             && let Some(platform) = &self.platform
         {
             platform.window.request_redraw();
         }
-        event_loop.set_control_flow(
-            self.app
-                .animation_deadline()
-                .map_or(ControlFlow::Wait, ControlFlow::WaitUntil),
-        );
+        let deadline = [self.app.animation_deadline(), self.touches.deadline()]
+            .into_iter()
+            .flatten()
+            .min();
+        event_loop.set_control_flow(deadline.map_or(ControlFlow::Wait, ControlFlow::WaitUntil));
     }
 }
 
+fn run_loop(event_loop: EventLoop<()>, app: Paint) -> Result<(), String> {
+    #[cfg(target_os = "android")]
+    if let Ok(mut proxy) = WAKE.lock() {
+        *proxy = Some(event_loop.create_proxy());
+    }
+    let mut desktop = Desktop {
+        app,
+        platform: None,
+        touches: Touches::default(),
+        error: None,
+    };
+    event_loop
+        .run_app(&mut desktop)
+        .map_err(|error| error.to_string())?;
+    desktop.error.map_or(Ok(()), Err)
+}
+
+#[cfg(not(target_os = "android"))]
 fn run() -> Result<(), String> {
     let mut args = std::env::args_os().skip(1);
     let path = args.next();
@@ -364,26 +659,73 @@ fn run() -> Result<(), String> {
     }
     let event_loop = builder.build().map_err(|error| error.to_string())?;
     let mut app = Paint::new();
+    let path = path.map(std::path::PathBuf::from);
+    // PAINTRS_TOUCH=1 tries the touch-screen layout on the desktop.
+    app.set_touch(std::env::var_os("PAINTRS_TOUCH").is_some_and(|value| value != "0"));
     if let Some(path) = path {
-        app.open_initial(PathBuf::from(path));
+        app.open_initial(path);
     }
-    let mut desktop = Desktop {
-        app,
-        platform: None,
-        error: None,
-    };
-    event_loop
-        .run_app(&mut desktop)
-        .map_err(|error| error.to_string())?;
-    desktop.error.map_or(Ok(()), Err)
+    run_loop(event_loop, app)
 }
 
 /// Runs the standalone Paintrs command with the process arguments.
+#[cfg(not(target_os = "android"))]
 pub fn run_cli() {
     if let Err(error) = run() {
         eprintln!("Paintrs: {error}");
         #[cfg(all(windows, not(debug_assertions)))]
         crate::desktop::startup_error(&error);
         std::process::exit(1);
+    }
+}
+
+#[cfg(target_os = "android")]
+static WAKE: std::sync::Mutex<Option<winit::event_loop::EventLoopProxy<()>>> =
+    std::sync::Mutex::new(None);
+
+#[cfg(target_os = "android")]
+static INSET: [std::sync::atomic::AtomicU32; 4] =
+    [const { std::sync::atomic::AtomicU32::new(0) }; 4];
+
+#[cfg(target_os = "android")]
+fn android_inset() -> (u32, u32, u32, u32) {
+    let [left, top, right, bottom] = INSET
+        .each_ref()
+        .map(|n| n.load(std::sync::atomic::Ordering::Relaxed));
+    (left, top, right, bottom)
+}
+
+/// Keeps the UI clear of a display cutout or visible system bars, given in physical pixels by
+/// the activity whenever its window insets change.
+#[cfg(target_os = "android")]
+pub fn set_insets(left: u32, top: u32, right: u32, bottom: u32) {
+    for (slot, value) in INSET.iter().zip([left, top, right, bottom]) {
+        slot.store(value, std::sync::atomic::Ordering::Relaxed);
+    }
+    if let Ok(proxy) = WAKE.lock()
+        && let Some(proxy) = proxy.as_ref()
+    {
+        let _ = proxy.send_event(());
+    }
+}
+
+/// Runs Paintrs as an Android activity, from the activity's `android_main`.
+#[cfg(target_os = "android")]
+pub fn run_android(android: winit::platform::android::activity::AndroidApp) {
+    use winit::platform::android::EventLoopBuilderExtAndroid;
+    if let Some(path) = android.internal_data_path() {
+        crate::desktop::set_data_dir(path);
+    }
+    let event_loop = match EventLoop::builder().with_android_app(android).build() {
+        Ok(event_loop) => event_loop,
+        Err(error) => {
+            eprintln!("Paintrs: {error}");
+            return;
+        }
+    };
+    let mut app = Paint::new();
+    app.set_touch(true);
+    if let Err(error) = run_loop(event_loop, app) {
+        eprintln!("Paintrs: {error}");
     }
 }

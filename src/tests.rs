@@ -229,3 +229,122 @@ fn clipboard_png_preserves_a_free_form_selection_mask() {
     assert_eq!(files::decode_clipboard(&payload).unwrap(), selection);
     assert_eq!(files::decode(&payload).unwrap().get(p(0, 0)), WHITE);
 }
+
+/// Phone and tablet screens in UI pixels, portrait and landscape, at about one per dp.
+const SCREENS: [(i32, i32); 8] = [
+    (360, 800),
+    (800, 360),
+    (340, 720),
+    (720, 340),
+    (411, 914),
+    (914, 411),
+    (800, 1280),
+    (1280, 800),
+];
+
+fn touch_harness(w: i32, h: i32) -> Harness {
+    let mut harness = Harness::new();
+    harness.frame = Bitmap::new(w, h, BLACK);
+    harness.paint.dims = p(w, h);
+    harness.paint.set_touch(true);
+    harness.paint.desktop_commands = false;
+    harness.render();
+    harness
+}
+
+fn rects(harness: &Harness, wanted: impl Fn(&Hit) -> bool) -> Vec<Rect> {
+    let hits = &harness.paint.hits;
+    hits.iter()
+        .filter(|(_, hit)| wanted(hit))
+        .map(|(rect, _)| *rect)
+        .collect()
+}
+
+/// PAINTRS_SHOTS=folder saves what the touch tests saw, to look at.
+fn shot(harness: &Harness, name: &str) {
+    if let Some(folder) = std::env::var_os("PAINTRS_SHOTS") {
+        let png = files::encode(&harness.frame, Format::Png).unwrap();
+        std::fs::write(PathBuf::from(folder).join(format!("{name}.png")), png).unwrap();
+    }
+}
+
+#[test]
+fn touch_layout_keeps_controls_finger_sized_and_on_screen() {
+    for (w, h) in SCREENS {
+        let mut harness = touch_harness(w, h);
+        for tool in [Tool::Pencil, Tool::Text, Tool::Brush] {
+            harness
+                .paint
+                .editor
+                .set_tool(tool, &mut harness.paint.fonts);
+            harness.render();
+            shot(&harness, &format!("touch-{w}x{h}-{tool:?}"));
+            let frame = r(0, 0, w, h);
+            let inside = |rect: Rect| rect.intersect(frame) == rect;
+            let tools = rects(&harness, |hit| matches!(hit, Hit::Tool(_)));
+            let colors = rects(&harness, |hit| matches!(hit, Hit::Color(_)));
+            let menus = rects(&harness, |hit| matches!(hit, Hit::Menu(_)));
+            let view = rects(&harness, |hit| *hit == Hit::Canvas)[0];
+            assert_eq!(tools.len(), Tool::ALL.len());
+            assert_eq!(colors.len(), PALETTE.len());
+            for rect in tools.iter().chain(&colors).chain(&menus) {
+                assert!(inside(*rect), "{w}x{h}: {rect:?} is off screen");
+                assert!(
+                    rect.w >= 24 && rect.h >= 26,
+                    "{w}x{h}: {rect:?} is too small to touch"
+                );
+                assert!(
+                    rect.intersect(view).w <= 0 || rect.intersect(view).h <= 0,
+                    "{w}x{h}: {rect:?} covers the picture"
+                );
+            }
+            for rect in &tools {
+                assert!(rect.w >= 30 && rect.h >= 30, "{w}x{h}: tool {rect:?}");
+            }
+            for rect in rects(&harness, |hit| {
+                matches!(
+                    hit,
+                    Hit::Width(_) | Hit::Brush(_) | Hit::Opaque(_) | Hit::Fill(_)
+                )
+            }) {
+                assert!(inside(rect), "{w}x{h}: option {rect:?} is off screen");
+                assert!(rect.h >= 26, "{w}x{h}: option {rect:?} is too small");
+            }
+            for (i, a) in tools.iter().chain(&colors).enumerate() {
+                for b in tools.iter().chain(&colors).skip(i + 1) {
+                    let both = a.intersect(*b);
+                    assert!(both.w <= 0 || both.h <= 0, "{w}x{h}: {a:?} overlaps {b:?}");
+                }
+            }
+            assert!(view.w >= 150 && view.h >= 150, "{w}x{h}: picture {view:?}");
+        }
+    }
+}
+
+#[test]
+fn touch_menus_fit_the_screen_with_finger_sized_rows() {
+    for (w, h) in SCREENS {
+        let mut harness = touch_harness(w, h);
+        for menu in 0..6 {
+            harness.paint.menu = None;
+            harness.paint.zoom_menu = false;
+            harness.render();
+            harness.click(Hit::Menu(menu));
+            if menu == 2 {
+                harness.click(Hit::MenuZoom);
+            }
+            shot(&harness, &format!("menu-{w}x{h}-{menu}"));
+            let rows = rects(&harness, |hit| {
+                matches!(hit, Hit::Invoke(_) | Hit::MenuZoom)
+            });
+            assert!(!rows.is_empty());
+            for rect in rows {
+                assert!(
+                    rect.intersect(r(0, 0, w, h)) == rect,
+                    "{w}x{h} menu {menu}: {rect:?} is off screen"
+                );
+                assert!(rect.h >= 28, "{w}x{h} menu {menu}: {rect:?} is too short");
+            }
+        }
+    }
+}

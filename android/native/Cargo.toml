@@ -1,0 +1,15 @@
+[package]
+name = "paintrs-android"
+edition = "2024"
+rust-version = "1.88"
+description = "The Android activity that runs Paintrs; its version is the paintrs crate's"
+license = "MIT OR Apache-2.0"
+publish = false
+
+[lib]
+name = "paintrs"
+crate-type = ["cdylib"]
+path = "src/lib.rs"
+
+[dependencies]
+paintrs = { path = "../.." }

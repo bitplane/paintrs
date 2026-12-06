@@ -10,3 +10,7 @@ release-resume:
 # Run the same pinned-toolchain and MSRV checks as CI.
 check:
     bash scripts/check.sh
+
+# Build the Android app on $BUILD_HOST and copy the APKs back; see android/tools/remote-build.sh.
+apk *args="assembleDebug":
+    android/tools/remote-build.sh {{args}}

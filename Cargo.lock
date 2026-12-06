@@ -1096,6 +1096,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "paintrs-android"
+version = "0.0.0"
+dependencies = [
+ "paintrs",
+]
+
+[[package]]
 name = "percent-encoding"
 version = "2.3.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"

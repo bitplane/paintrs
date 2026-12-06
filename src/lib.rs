@@ -9,7 +9,12 @@ mod ui;
 mod window;
 
 pub mod automation;
+#[cfg(not(target_os = "android"))]
 pub use window::run_cli;
+#[cfg(target_os = "android")]
+pub use window::{run_android, set_insets};
+#[cfg(target_os = "android")]
+pub use winit::platform::android::activity::AndroidApp;
 
 #[cfg(test)]
 mod tests;

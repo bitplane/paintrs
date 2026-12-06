@@ -407,6 +407,10 @@ pub struct Paint {
     next_spray: Instant,
     desktop_integration: bool,
     clipboard_text: String,
+    /// Lays the window out for fingers rather than a mouse.
+    pub touch: bool,
+    /// Offers printing, wallpaper and quitting, which a phone looks after itself.
+    pub desktop_commands: bool,
 }
 
 impl Paint {
@@ -471,7 +475,28 @@ impl Paint {
             next_spray: now,
             desktop_integration,
             clipboard_text: String::new(),
+            touch: false,
+            desktop_commands: !cfg!(target_os = "android"),
         }
+    }
+    /// Switches between the mouse layout and the finger-sized touch layout.
+    pub fn set_touch(&mut self, touch: bool) {
+        self.touch = touch;
+        // A touch screen has no pointer to report a position for, and needs the room.
+        self.status_bar = !touch;
+        self.menu = None;
+        self.zoom_menu = false;
+        self.constrain_scroll();
+    }
+    /// Keeps the picture's `anchor` pixel under `screen` at the given zoom, as two fingers do.
+    pub fn hold(&mut self, anchor: Point, screen: Point, zoom: i32) {
+        let view = self.layout().view;
+        self.zoom = zoom.clamp(1, 10);
+        self.origin = p(
+            anchor.x - (screen.x - view.x).div_euclid(self.zoom),
+            anchor.y - (screen.y - view.y).div_euclid(self.zoom),
+        );
+        self.constrain_scroll();
     }
     pub fn title(&self) -> String {
         let name = self
@@ -541,6 +566,8 @@ impl Paint {
             action: AlertAction::Dismiss,
         }));
     }
+    // Android starts with an empty picture: it has no command line.
+    #[cfg_attr(target_os = "android", allow(dead_code))]
     pub fn open_initial(&mut self, path: PathBuf) {
         self.load(path);
     }
@@ -612,7 +639,7 @@ impl Paint {
             .as_ref()
             .and_then(|path| path.parent())
             .map(Path::to_path_buf)
-            .or_else(|| std::env::current_dir().ok())
+            .or_else(desktop::default_folder)
             .unwrap_or_else(|| PathBuf::from("."));
         let name = if mode.saving() {
             self.editor
@@ -1021,9 +1048,9 @@ impl Paint {
             let track = if vertical { l.vertical } else { l.horizontal };
             let thumb = ui::thumb(self, vertical);
             let travel = if vertical {
-                track.h - thumb.h - 32
+                track.h - thumb.h - 2 * l.bar
             } else {
-                track.w - thumb.w - 32
+                track.w - thumb.w - 2 * l.bar
             };
             let max = self.max_scroll(l.view);
             if travel > 0 {

@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The Paintrs logo, a pixel at a time. Made by android/tools/icon.py. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <path android:fillColor="#FF272639" android:pathData="M50,26h4v4h-4zM54,26h4v4h-4zM58,26h4v4h-4zM62,26h4v4h-4zM66,26h4v4h-4zM42,30h4v4h-4zM46,30h4v4h-4zM70,30h4v4h-4zM34,34h4v4h-4zM38,34h4v4h-4zM70,34h4v4h-4zM30,38h4v4h-4zM66,38h4v4h-4zM70,38h4v4h-4zM26,42h4v4h-4zM50,42h4v4h-4zM54,42h4v4h-4zM66,42h4v4h-4zM26,46h4v4h-4zM46,46h4v4h-4zM58,46h4v4h-4zM62,46h4v4h-4zM26,50h4v4h-4zM42,50h4v4h-4zM30,54h4v4h-4zM42,54h4v4h-4zM58,54h4v4h-4zM30,58h4v4h-4zM46,58h4v4h-4zM54,58h4v4h-4zM58,58h4v4h-4zM34,62h4v4h-4zM46,62h4v4h-4zM50,62h4v4h-4zM58,62h4v4h-4zM38,66h4v4h-4zM42,66h4v4h-4zM50,66h4v4h-4zM58,66h4v4h-4zM42,70h4v4h-4zM46,70h4v4h-4zM54,70h4v4h-4zM42,74h4v4h-4zM50,74h4v4h-4zM46,78h4v4h-4z" />
+    <path android:fillColor="#FFFFFFFF" android:pathData="M50,30h4v4h-4zM54,30h4v4h-4zM62,30h4v4h-4zM66,30h4v4h-4zM42,34h4v4h-4zM50,34h4v4h-4zM54,34h4v4h-4zM62,34h4v4h-4zM66,34h4v4h-4zM34,38h4v4h-4zM38,38h4v4h-4zM42,38h4v4h-4zM46,38h4v4h-4zM50,38h4v4h-4zM54,38h4v4h-4zM58,38h4v4h-4zM62,38h4v4h-4zM30,42h4v4h-4zM38,42h4v4h-4zM42,42h4v4h-4zM46,42h4v4h-4zM58,42h4v4h-4zM62,42h4v4h-4zM30,46h4v4h-4zM42,46h4v4h-4zM30,50h4v4h-4zM34,50h4v4h-4zM38,50h4v4h-4zM34,54h4v4h-4zM38,54h4v4h-4zM34,58h4v4h-4zM42,58h4v4h-4zM38,62h4v4h-4zM42,62h4v4h-4z" />
+    <path android:fillColor="#FFBFC4CE" android:pathData="M58,30h4v4h-4z" />
+    <path android:fillColor="#FFFFDC7C" android:pathData="M46,34h4v4h-4zM54,62h4v4h-4zM54,66h4v4h-4z" />
+    <path android:fillColor="#FFEE9857" android:pathData="M58,34h4v4h-4zM46,66h4v4h-4zM50,70h4v4h-4zM46,74h4v4h-4z" />
+    <path android:fillColor="#FF96E5D7" android:pathData="M34,42h4v4h-4z" />
+    <path android:fillColor="#FF30AB9C" android:pathData="M34,46h4v4h-4zM38,46h4v4h-4z" />
+    <path android:fillColor="#FF6D86CB" android:pathData="M38,58h4v4h-4z" />
+</vector>

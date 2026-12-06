@@ -104,6 +104,8 @@ fn from_rgba(rgba: RgbaImage, keep_transparent: bool) -> Result<Bitmap, String> 
     Ok(Bitmap { w, h, pixels })
 }
 
+// Android keeps its clipboard inside the app, so only the desktops use these.
+#[cfg_attr(target_os = "android", allow(dead_code))]
 pub fn decode_clipboard(bytes: &[u8]) -> Result<Bitmap, String> {
     read_native(bytes, true)
 }
@@ -123,6 +125,7 @@ pub fn decode_dib(bytes: &[u8]) -> Result<Bitmap, String> {
     from_rgba(rgba, true)
 }
 
+#[cfg_attr(target_os = "android", allow(dead_code))]
 pub fn encode_clipboard(bitmap: &Bitmap) -> Result<Vec<u8>, String> {
     encode_rgba(bitmap, ImageFormat::Png)
 }
