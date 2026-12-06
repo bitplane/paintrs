@@ -161,17 +161,21 @@ jobs:
           ruby-version: '3.4'
       # Play refuses an upload if anything about the app was saved in the Console meanwhile
       # ("A change was made to the application outside of this Edit"), so try a few times.
+      # The PLAY_TRACK and PLAY_RELEASE_STATUS repository variables override the track and status:
+      # an app that has never been published only takes drafts.
       - name: Upload to Google Play
         if: env.HAS_PLAY == 'true'
         env:
           SUPPLY_JSON_KEY_DATA: ${{ secrets.PLAY_SERVICE_ACCOUNT_JSON }}
+          TRACK: ${{ vars.PLAY_TRACK || 'production' }}
+          STATUS: ${{ vars.PLAY_RELEASE_STATUS || 'completed' }}
         run: |
           gem install fastlane --version 2.242.0 --no-document
           for attempt in 1 2 3; do
             fastlane supply \
               --package_name net.bitplane.android.paintrs \
-              --track production \
-              --release_status completed \
+              --track "$TRACK" \
+              --release_status "$STATUS" \
               --aab play/app-release.aab \
               --mapping play/mapping.txt \
               --skip_upload_apk true \
