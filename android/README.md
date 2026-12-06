@@ -74,17 +74,9 @@ the run.
 3. **Play App Signing.** When creating the app in the Play Console, upload this key with the PEPK
    tool the Console offers, so Play and GitHub installs are signed alike and can update each other.
    Google won't change the key afterwards.
-4. **The first release as a draft.** Play's API only makes drafts until the app has been
-   published, so before the first tag set
-
-   ```sh
-   gh variable set PLAY_TRACK --body internal
-   gh variable set PLAY_RELEASE_STATUS --body draft
-   ```
-
-   then finish the draft in the Console. Once the app is live, delete both variables and releases
-   go straight to production. New personal developer accounts must run a closed test before
-   production; set `PLAY_TRACK` to `alpha` (Play's closed testing track) for that.
+4. **The first release.** Play's API only makes drafts until an app has been published, so the
+   first tag's upload lands as a draft in the production track: send it for review in the
+   Console. Every release after that goes straight to production.
 5. **Service account.** In Users and permissions, give the account access to this app with
    "Release to production, exclude devices, and use Play App Signing", then
    `gh secret set --env release PLAY_SERVICE_ACCOUNT_JSON < key.json` and delete the file.

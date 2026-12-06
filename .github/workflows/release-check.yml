@@ -161,28 +161,37 @@ jobs:
           ruby-version: '3.4'
       # Play refuses an upload if anything about the app was saved in the Console meanwhile
       # ("A change was made to the application outside of this Edit"), so try a few times.
-      # The PLAY_TRACK and PLAY_RELEASE_STATUS repository variables override the track and status:
-      # an app that has never been published only takes drafts.
+      # Releases go straight to production. The exception is the app's first, which Play only
+      # takes as a draft until the app has been published: that one waits in the production
+      # track to be sent for review in the Console.
       - name: Upload to Google Play
         if: env.HAS_PLAY == 'true'
         env:
           SUPPLY_JSON_KEY_DATA: ${{ secrets.PLAY_SERVICE_ACCOUNT_JSON }}
-          TRACK: ${{ vars.PLAY_TRACK || 'production' }}
-          STATUS: ${{ vars.PLAY_RELEASE_STATUS || 'completed' }}
         run: |
           gem install fastlane --version 2.242.0 --no-document
+          status=completed
           for attempt in 1 2 3; do
-            fastlane supply \
+            if fastlane supply \
               --package_name net.bitplane.android.paintrs \
-              --track "$TRACK" \
-              --release_status "$STATUS" \
+              --track production \
+              --release_status "$status" \
               --aab play/app-release.aab \
               --mapping play/mapping.txt \
               --skip_upload_apk true \
               --skip_upload_metadata true \
               --skip_upload_changelogs true \
               --skip_upload_images true \
-              --skip_upload_screenshots true && exit 0
+              --skip_upload_screenshots true 2>&1 | tee supply.log; [[ ${PIPESTATUS[0]} == 0 ]]; then
+              if [[ $status == draft ]]; then
+                echo "::warning::Paintrs hasn't been published yet, so this release is a draft in the production track. Send it for review in the Play Console."
+              fi
+              exit 0
+            fi
+            if grep -q "Only releases with status draft may be created on draft app" supply.log; then
+              status=draft
+              continue
+            fi
             echo "::warning::Play upload attempt $attempt failed"
             sleep 60
           done
