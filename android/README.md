@@ -1,20 +1,25 @@
 # Paintrs for Android
 
 The same editor as the desktop app, laid out for fingers: the touch layout in `src/ui.rs`, run by
-`android.app.NativeActivity` through winit. `PaintrsActivity` only hides the system bars and tells
-the native side where the display cutout is.
+`android.app.NativeActivity` through winit. `PaintrsActivity` only hides the system bars, tells
+the native side where the display cutout is, and passes on the back button.
 
 - `native/` - the library the activity loads; it just calls `paintrs::run_android`.
 - `app/` - the Gradle project. Building it builds `native/` with cargo-ndk first.
-- `tools/icon.py` - draws the launcher icon from the logo in `src/ui.rs`.
+- `tools/palette.svg` - the icon: the artist palette from [Noto Emoji](https://github.com/googlefonts/noto-emoji),
+  copyright 2013 Google LLC, under the Apache License 2.0.
+- `tools/icon.py` - turns `palette.svg` into the adaptive launcher icon's vector drawables.
+- `tools/play-graphics.py` - draws the Play Store icon and feature graphic from the same file.
 - `tools/remote-build.sh` - runs the Gradle build on another machine.
 
 The version is the one in the root `Cargo.toml`: `versionName` is it as is, and `versionCode` is
 `major * 10000 + minor * 100 + patch`, so minor and patch stay under 100.
 
 On a phone: pinch zooms, two fingers pan, and a long press on a colour picks the background
-colour. Pictures are saved to `Pictures/Paintrs`, where the gallery finds them. Printing and the
-wallpaper commands aren't offered, and the clipboard stays inside the app.
+colour. Back closes the open menu, dialog or unfinished shape; with nothing open it puts the app in
+the background rather than closing the picture. Pictures are saved to `Pictures/Paintrs`, where
+the gallery finds them. Printing and the wallpaper commands aren't offered, and the clipboard stays
+inside the app.
 
 ## Building
 

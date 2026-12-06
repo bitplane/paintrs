@@ -9,6 +9,16 @@ fn android_main(app: AndroidApp) {
     paintrs::run_android(app);
 }
 
+/// `PaintrsActivity.nativeBack`: closes whatever is open and returns true, or returns false when
+/// there is nothing to close.
+#[unsafe(no_mangle)]
+extern "system" fn Java_net_bitplane_android_paintrs_PaintrsActivity_nativeBack(
+    _env: *mut c_void,
+    _class: *mut c_void,
+) -> u8 {
+    u8::from(paintrs::back())
+}
+
 /// `PaintrsActivity.nativeInsets`: the window's cutout and visible system bars, in pixels.
 #[unsafe(no_mangle)]
 extern "system" fn Java_net_bitplane_android_paintrs_PaintrsActivity_nativeInsets(

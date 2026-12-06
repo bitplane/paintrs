@@ -478,6 +478,11 @@ impl ApplicationHandler for Desktop {
     }
 
     fn user_event(&mut self, _event_loop: &ActiveEventLoop, (): ()) {
+        #[cfg(target_os = "android")]
+        if BACK.swap(false, std::sync::atomic::Ordering::Relaxed) {
+            self.app.key(&Key::Named(NamedKey::Escape), None);
+            CAN_CLOSE.store(self.app.can_close(), std::sync::atomic::Ordering::Relaxed);
+        }
         if let Some(platform) = &self.platform {
             platform.window.request_redraw();
         }
@@ -598,6 +603,8 @@ impl ApplicationHandler for Desktop {
         }
         platform.synchronize(&mut self.app, event_loop);
         platform.window.request_redraw();
+        #[cfg(target_os = "android")]
+        CAN_CLOSE.store(self.app.can_close(), std::sync::atomic::Ordering::Relaxed);
     }
 
     fn about_to_wait(&mut self, event_loop: &ActiveEventLoop) {
@@ -707,6 +714,32 @@ pub fn set_insets(left: u32, top: u32, right: u32, bottom: u32) {
     {
         let _ = proxy.send_event(());
     }
+}
+
+/// Whether the back button has something to close, as of the last event.
+#[cfg(target_os = "android")]
+static CAN_CLOSE: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+#[cfg(target_os = "android")]
+static BACK: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// Handles Android's back button, from the activity's thread. When a menu, dialog or unfinished
+/// drawing is open this closes it, as Escape does, and returns true; otherwise it returns false,
+/// and the activity goes to the background rather than throwing the picture away.
+#[cfg(target_os = "android")]
+pub fn back() -> bool {
+    use std::sync::atomic::Ordering::Relaxed;
+    if !CAN_CLOSE.load(Relaxed) {
+        return false;
+    }
+    // Only one close per press, even before the event loop has caught up.
+    CAN_CLOSE.store(false, Relaxed);
+    BACK.store(true, Relaxed);
+    if let Ok(proxy) = WAKE.lock()
+        && let Some(proxy) = proxy.as_ref()
+    {
+        let _ = proxy.send_event(());
+    }
+    true
 }
 
 /// Runs Paintrs as an Android activity, from the activity's `android_main`.

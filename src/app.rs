@@ -479,6 +479,18 @@ impl Paint {
             desktop_commands: !cfg!(target_os = "android"),
         }
     }
+    /// Whether Escape, or Android's back button, has something to close or cancel.
+    #[cfg_attr(not(target_os = "android"), allow(dead_code))]
+    pub fn can_close(&self) -> bool {
+        self.viewing
+            || self.menu.is_some()
+            || self.font_menu.is_some()
+            || self.dialog.is_some()
+            || self.editor.text.is_some()
+            || self.editor.selection.is_some()
+            || self.editor.gesture.is_some()
+            || self.editor.drafting()
+    }
     /// Switches between the mouse layout and the finger-sized touch layout.
     pub fn set_touch(&mut self, touch: bool) {
         self.touch = touch;

@@ -576,6 +576,11 @@ impl Editor {
                 .for_each(|c| *c = files::monochrome(*c));
         }
     }
+    /// Whether a curve or polygon is still being drawn.
+    #[cfg_attr(not(target_os = "android"), allow(dead_code))]
+    pub fn drafting(&self) -> bool {
+        self.draft.is_some()
+    }
     pub fn cancel(&mut self) {
         self.selection = None;
         self.text = None;

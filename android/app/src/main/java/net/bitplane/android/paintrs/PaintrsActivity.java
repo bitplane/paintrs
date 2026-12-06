@@ -2,7 +2,9 @@ package net.bitplane.android.paintrs;
 
 import android.app.NativeActivity;
 import android.graphics.Insets;
+import android.os.Build;
 import android.os.Bundle;
+import android.window.OnBackInvokedDispatcher;
 import android.view.View;
 import android.view.WindowInsets;
 import android.view.WindowInsetsController;
@@ -21,6 +23,9 @@ public class PaintrsActivity extends NativeActivity {
 
     private static native void nativeInsets(int left, int top, int right, int bottom);
 
+    /** Closes the open menu, dialog or unfinished drawing; false when nothing was open. */
+    private static native boolean nativeBack();
+
     @Override
     protected void onCreate(Bundle state) {
         super.onCreate(state);
@@ -32,6 +37,27 @@ public class PaintrsActivity extends NativeActivity {
             return view.onApplyWindowInsets(insets);
         });
         hideBars();
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            getOnBackInvokedDispatcher().registerOnBackInvokedCallback(
+                    OnBackInvokedDispatcher.PRIORITY_DEFAULT, this::back);
+        }
+    }
+
+    /** Before Android 13 the back button arrives here instead. */
+    @Override
+    @SuppressWarnings("deprecation")
+    public void onBackPressed() {
+        back();
+    }
+
+    /**
+     * Back closes what is open in the editor, as Escape does. With nothing open the app only goes
+     * to the background, as Home would: finishing it would throw the picture away.
+     */
+    private void back() {
+        if (!nativeBack()) {
+            moveTaskToBack(true);
+        }
     }
 
     @Override

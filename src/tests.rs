@@ -348,3 +348,17 @@ fn touch_menus_fit_the_screen_with_finger_sized_rows() {
         }
     }
 }
+
+#[test]
+fn back_closes_what_is_open_and_then_has_nothing_to_close() {
+    let mut harness = touch_harness(800, 360);
+    assert!(!harness.paint.can_close());
+    harness.click(Hit::Menu(0));
+    assert!(harness.paint.can_close());
+    harness.paint.key(&Key::Named(NamedKey::Escape), None);
+    assert!(!harness.paint.can_close());
+    harness.paint.invoke(Command::SelectAll);
+    assert!(harness.paint.can_close());
+    harness.paint.key(&Key::Named(NamedKey::Escape), None);
+    assert!(!harness.paint.can_close());
+}

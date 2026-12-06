@@ -1,9 +1,15 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- The logo's outline, for themed icons. Made by android/tools/icon.py. -->
+<!-- The palette's silhouette with its paint as holes, for themed icons. Noto Emoji's artist palette, copyright 2013 Google LLC, Apache License 2.0. Made by android/tools/icon.py. -->
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
     android:width="108dp"
     android:height="108dp"
     android:viewportWidth="108"
     android:viewportHeight="108">
-    <path android:fillColor="#FF000000" android:pathData="M50,26h4v4h-4zM54,26h4v4h-4zM58,26h4v4h-4zM62,26h4v4h-4zM66,26h4v4h-4zM42,30h4v4h-4zM46,30h4v4h-4zM70,30h4v4h-4zM34,34h4v4h-4zM38,34h4v4h-4zM70,34h4v4h-4zM30,38h4v4h-4zM66,38h4v4h-4zM70,38h4v4h-4zM26,42h4v4h-4zM50,42h4v4h-4zM54,42h4v4h-4zM66,42h4v4h-4zM26,46h4v4h-4zM46,46h4v4h-4zM58,46h4v4h-4zM62,46h4v4h-4zM26,50h4v4h-4zM42,50h4v4h-4zM30,54h4v4h-4zM42,54h4v4h-4zM58,54h4v4h-4zM30,58h4v4h-4zM46,58h4v4h-4zM54,58h4v4h-4zM58,58h4v4h-4zM34,62h4v4h-4zM46,62h4v4h-4zM50,62h4v4h-4zM58,62h4v4h-4zM38,66h4v4h-4zM42,66h4v4h-4zM50,66h4v4h-4zM58,66h4v4h-4zM42,70h4v4h-4zM46,70h4v4h-4zM54,70h4v4h-4zM42,74h4v4h-4zM50,74h4v4h-4zM46,78h4v4h-4z" />
+    <group
+        android:scaleX="0.453125"
+        android:scaleY="0.453125"
+        android:translateX="25"
+        android:translateY="25">
+        <path android:fillColor="#FF000000" android:fillType="evenOdd" android:pathData="M77.37,19.32C46.83,3.21,19.03,14.69,9.01,30.38c-3.28,5.13-5.6,14.46-5.51,21.86 c0.18,15.23,8.61,32.2,26.8,49.32c22.38,21.06,45.22,19.22,52.48,17.45c9.14-2.23,15.27-4.13,14.33-12.65 c-0.12-1.12-1.08-3.15-2.53-4.04c-4.65-2.82-14.36-4.29-18.93-11.08c-6.64-9.89,1.62-10.39,9.53-6.16 c8.47,4.53,13.31,7.36,21.81,6.58c6.23-0.57,15.29-4.33,16.52-14.84C124.61,67.31,110.73,36.92,77.37,19.32z M89.84,71 c-2.34,3.56-8.12,2.34-11.91-1.02c-3.79-3.36-4.28-8.96-1.82-11.16c2.5-2.23,7.2-1.72,10.99,1.64C90.88,63.83,91.67,68.2,89.84,71z M47.62,84.66c1.15-2.94,9.33-6.16,16.85-0.81c2.11,1.5,4.75,5.32,4.48,10.12 C68.07,109.65,42.34,98.19,47.62,84.66z M23.73,58.07c2.63-4.2,9.02-4.68,14.61-1.05c4.98,3.23,9.14,11.18,3,16.38 c-3.29,2.79-8.98,1.06-12.49-1.63C24.59,68.52,20.9,62.59,23.73,58.07z M57.67,21.42c0.81-3.33,6.46-3.9,10.46-2.41c6.91,2.58,10.04,9.42,7.49,13.23 c-3.73,5.57-11.86,3.66-14.94,0.47C55.45,27.31,56.99,24.21,57.67,21.42z M97.71,37.72c5.54,2.52,6.26,6.51,5.2,9.42c-0.66,1.8-2.01,4.27-4.77,4.49 c-4.67,0.38-5.32-3.48-8.65-4.54c-2.8-0.89-3.94-4.72-2.84-7.29C87.67,37.43,90.65,34.5,97.71,37.72z M25.82,25.79c2.28-2.25,6.25-4.63,12.06-1.6c3.5,1.82,7.57,3.96,5.73,11.36 c-1.14,4.59-7.82,7.02-13.4,1.91C28,35.44,19.6,31.93,25.82,25.79z" />
+    </group>
 </vector>
