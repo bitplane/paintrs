@@ -14,6 +14,7 @@ pub enum Command {
     Open,
     Save,
     SaveAs,
+    Share,
     PageSetup,
     Preview,
     Print,
@@ -218,6 +219,8 @@ pub struct FileBox {
     pub focus: usize,
     pub problem: String,
     pub continuation: Option<Pending>,
+    /// A field has been tapped, so a touch screen shows its keyboard.
+    pub typing: bool,
 }
 
 impl FileBox {
@@ -241,6 +244,7 @@ impl FileBox {
             focus: 1,
             problem: String::new(),
             continuation,
+            typing: false,
         };
         dialog.refresh();
         dialog
@@ -335,6 +339,8 @@ pub struct Form {
     pub focus: usize,
     pub options: [usize; 3],
     pub problem: String,
+    /// A field has been tapped, so a touch screen shows its keyboard.
+    pub typing: bool,
 }
 
 #[derive(Clone, Debug)]
@@ -411,6 +417,12 @@ pub struct Paint {
     pub touch: bool,
     /// Offers printing, wallpaper and quitting, which a phone looks after itself.
     pub desktop_commands: bool,
+    /// Offers File > Share, which hands the picture to another app.
+    pub sharing: bool,
+    /// How much of the bottom of the window the on-screen keyboard covers, in UI pixels.
+    pub keyboard: i32,
+    /// A text field was tapped: show the on-screen keyboard, even if it was dismissed.
+    pub keyboard_request: bool,
 }
 
 impl Paint {
@@ -477,6 +489,9 @@ impl Paint {
             clipboard_text: String::new(),
             touch: false,
             desktop_commands: !cfg!(target_os = "android"),
+            sharing: desktop::CAN_SHARE,
+            keyboard: 0,
+            keyboard_request: false,
         }
     }
     /// Whether Escape, or Android's back button, has something to close or cancel.
@@ -645,12 +660,16 @@ impl Paint {
         }
     }
     fn file_dialog(&mut self, mode: FileMode, continuation: Option<Pending>) {
-        let folder = self
-            .editor
-            .path
-            .as_ref()
-            .and_then(|path| path.parent())
-            .map(Path::to_path_buf)
+        let folder = (mode == FileMode::Pdf)
+            .then(desktop::pdf_folder)
+            .flatten()
+            .or_else(|| {
+                self.editor
+                    .path
+                    .as_ref()
+                    .and_then(|path| path.parent())
+                    .map(Path::to_path_buf)
+            })
             .or_else(desktop::default_folder)
             .unwrap_or_else(|| PathBuf::from("."));
         let name = if mode.saving() {
@@ -670,6 +689,22 @@ impl Paint {
             self.editor.format,
             continuation,
         )));
+    }
+    /// Hands the picture to another app as a PNG, named after its file.
+    fn share(&mut self) {
+        self.editor.settle(&mut self.fonts);
+        let name = self
+            .editor
+            .path
+            .as_ref()
+            .and_then(|path| path.file_stem())
+            .and_then(|name| name.to_str())
+            .unwrap_or("Untitled");
+        let result = files::encode(self.editor.bitmap(), Format::Png)
+            .and_then(|data| desktop::share(&format!("{name}.png"), &data));
+        if let Err(message) = result {
+            self.error(format!("Could not share the picture.\n{message}"));
+        }
     }
     fn save_current(&mut self, continuation: Option<Pending>) {
         if let Some(path) = self.editor.path.clone() {
@@ -801,6 +836,7 @@ impl Paint {
             focus: 0,
             options,
             problem: String::new(),
+            typing: false,
         }));
     }
     fn accept_form(&mut self, mut form: Form) {
@@ -921,6 +957,7 @@ impl Paint {
                     | Command::Recent(_)
                     | Command::Save
                     | Command::SaveAs
+                    | Command::Share
                     | Command::CopyTo
                     | Command::PasteFrom
                     | Command::ExportPdf
@@ -939,6 +976,7 @@ impl Paint {
             }
             Command::Grid | Command::Thumbnail => self.zoom > 1,
             Command::Textbar => self.editor.tool == Tool::Text,
+            Command::Share => self.sharing,
             _ => true,
         }
     }
@@ -974,6 +1012,7 @@ impl Paint {
             Command::Exit => self.ask_pending(Pending::Exit),
             Command::Save => self.save_current(None),
             Command::SaveAs => self.file_dialog(FileMode::Save, None),
+            Command::Share => self.share(),
             Command::CopyTo => self.file_dialog(FileMode::CopyTo, None),
             Command::PasteFrom => self.file_dialog(FileMode::PasteFrom, None),
             Command::ExportPdf => self.file_dialog(FileMode::Pdf, None),
@@ -1348,10 +1387,11 @@ impl Paint {
         }
     }
     pub fn wheel(&mut self, x: i32, y: i32) {
+        let rows = ui::file_rows(&self.layout());
         if let Some(Dialog::File(dialog)) = &mut self.dialog {
             dialog.offset = (dialog.offset as i32 - y * 3)
                 .max(0)
-                .min(dialog.entries.len().saturating_sub(ui::FILE_ROWS) as i32)
+                .min(dialog.entries.len().saturating_sub(rows) as i32)
                 as usize;
         } else if self.dialog.is_none() {
             if self.mods.control_key() {
@@ -1386,7 +1426,8 @@ impl Paint {
         match &mut state {
             Dialog::File(dialog) => match hit {
                 Hit::Scroll(_, y) => {
-                    let limit = dialog.entries.len().saturating_sub(ui::FILE_ROWS) as i32;
+                    let rows = ui::file_rows(&self.layout());
+                    let limit = dialog.entries.len().saturating_sub(rows) as i32;
                     dialog.offset = (dialog.offset as i32 + y).clamp(0, limit) as usize;
                 }
 
@@ -1396,6 +1437,8 @@ impl Paint {
                         field.select_all();
                     }
                     dialog.dropdown = false;
+                    dialog.typing = true;
+                    self.keyboard_request = true;
                 }
                 Hit::FileUp => {
                     if let Some(parent) = dialog.folder.parent() {
@@ -1403,7 +1446,7 @@ impl Paint {
                     }
                 }
                 Hit::FileHome => {
-                    if let Some(home) = dirs::home_dir() {
+                    if let Some(home) = desktop::home_folder() {
                         dialog.navigate(home);
                     }
                 }
@@ -1413,7 +1456,9 @@ impl Paint {
                         dialog.focus = 1;
                         dialog.name = Field::new(entry.name.clone());
                         dialog.dropdown = false;
-                        if double {
+                        // A finger can't double-click reliably: a tap opens a folder, or the
+                        // file when opening rather than saving.
+                        if double || (self.touch && (entry.dir || !dialog.mode.saving())) {
                             if entry.dir {
                                 dialog.navigate(entry.path.clone());
                             } else if let Dialog::File(dialog) = state {
@@ -1442,6 +1487,8 @@ impl Paint {
                     if let Some(f) = form.input.get_mut(index) {
                         f.select_all();
                     }
+                    form.typing = true;
+                    self.keyboard_request = true;
                 }
                 Hit::Option(index) => {
                     let (group, value) = (index / 8, index % 8);
@@ -1732,6 +1779,7 @@ impl Paint {
                 return;
             }
             Key::Named(NamedKey::ArrowDown | NamedKey::ArrowUp) => {
+                let rows = ui::file_rows(&self.layout());
                 if let Some(Dialog::File(file)) = &mut self.dialog
                     && !file.entries.is_empty()
                 {
@@ -1744,10 +1792,7 @@ impl Paint {
                         }
                     });
                     file.selected = Some(i);
-                    file.offset = file
-                        .offset
-                        .min(i)
-                        .max((i + 1).saturating_sub(ui::FILE_ROWS));
+                    file.offset = file.offset.min(i).max((i + 1).saturating_sub(rows));
                     file.name = Field::new(file.entries[i].name.clone());
                     file.focus = 1;
                     return;

@@ -19,7 +19,8 @@ extern "system" fn Java_net_bitplane_android_paintrs_PaintrsActivity_nativeBack(
     u8::from(paintrs::back())
 }
 
-/// `PaintrsActivity.nativeInsets`: the window's cutout and visible system bars, in pixels.
+/// `PaintrsActivity.nativeInsets`: the window's cutout and visible system bars, and the height of
+/// the on-screen keyboard, in pixels.
 #[unsafe(no_mangle)]
 extern "system" fn Java_net_bitplane_android_paintrs_PaintrsActivity_nativeInsets(
     _env: *mut c_void,
@@ -28,7 +29,14 @@ extern "system" fn Java_net_bitplane_android_paintrs_PaintrsActivity_nativeInset
     top: i32,
     right: i32,
     bottom: i32,
+    keyboard: i32,
 ) {
     let clamp = |n: i32| n.max(0) as u32;
-    paintrs::set_insets(clamp(left), clamp(top), clamp(right), clamp(bottom));
+    paintrs::set_insets(
+        clamp(left),
+        clamp(top),
+        clamp(right),
+        clamp(bottom),
+        clamp(keyboard),
+    );
 }

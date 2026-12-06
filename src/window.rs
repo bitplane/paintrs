@@ -134,7 +134,10 @@ impl Platform {
         self.surface.resize(w, h)?;
         #[cfg(target_os = "android")]
         {
-            self.inset = android_inset();
+            let (inset, keyboard) = android_inset();
+            self.inset = inset;
+            // The keyboard's inset counts from the window's bottom edge, the UI's from the bars.
+            app.keyboard = keyboard.saturating_sub(inset.3).div_ceil(self.scale) as i32;
         }
         let (left, top, width, height) = self.area();
         if (width, height) != (self.frame.w, self.frame.h) {
@@ -582,11 +585,16 @@ impl ApplicationHandler for Desktop {
             WindowEvent::DroppedFile(path) => self.app.dropped(path),
             _ => return,
         }
+        // A touch screen's keyboard covers half the screen, so it waits for a tap on a field.
+        let touch = self.app.touch;
         let accepts_text = self.app.editor.text.is_some()
-            || matches!(
-                self.app.dialog,
-                Some(app::Dialog::File(_) | app::Dialog::Form(_))
-            );
+            || match &self.app.dialog {
+                Some(app::Dialog::File(file)) => !touch || file.typing,
+                Some(app::Dialog::Form(form)) => !touch || (form.typing && !form.input.is_empty()),
+                _ => false,
+            };
+        // Tapping a field brings the keyboard back after it has been put away.
+        let request = std::mem::take(&mut self.app.keyboard_request) && accepts_text;
         if accepts_text && self.app.ime.is_empty() {
             let (left, top, _, _) = platform.area();
             platform.window.set_ime_cursor_area(
@@ -597,7 +605,7 @@ impl ApplicationHandler for Desktop {
                 PhysicalSize::new(1, 18 * platform.scale),
             );
         }
-        if platform.ime != accepts_text {
+        if platform.ime != accepts_text || request {
             platform.ime = accepts_text;
             platform.window.set_ime_allowed(accepts_text);
         }
@@ -691,22 +699,24 @@ static WAKE: std::sync::Mutex<Option<winit::event_loop::EventLoopProxy<()>>> =
     std::sync::Mutex::new(None);
 
 #[cfg(target_os = "android")]
-static INSET: [std::sync::atomic::AtomicU32; 4] =
-    [const { std::sync::atomic::AtomicU32::new(0) }; 4];
+static INSET: [std::sync::atomic::AtomicU32; 5] =
+    [const { std::sync::atomic::AtomicU32::new(0) }; 5];
 
+/// The cutout and system bars' insets, and the on-screen keyboard's height.
 #[cfg(target_os = "android")]
-fn android_inset() -> (u32, u32, u32, u32) {
-    let [left, top, right, bottom] = INSET
+fn android_inset() -> ((u32, u32, u32, u32), u32) {
+    let [left, top, right, bottom, keyboard] = INSET
         .each_ref()
         .map(|n| n.load(std::sync::atomic::Ordering::Relaxed));
-    (left, top, right, bottom)
+    ((left, top, right, bottom), keyboard)
 }
 
-/// Keeps the UI clear of a display cutout or visible system bars, given in physical pixels by
-/// the activity whenever its window insets change.
+/// Keeps the UI clear of a display cutout or visible system bars, and dialogs clear of the
+/// on-screen keyboard, given in physical pixels by the activity whenever its window insets
+/// change.
 #[cfg(target_os = "android")]
-pub fn set_insets(left: u32, top: u32, right: u32, bottom: u32) {
-    for (slot, value) in INSET.iter().zip([left, top, right, bottom]) {
+pub fn set_insets(left: u32, top: u32, right: u32, bottom: u32, keyboard: u32) {
+    for (slot, value) in INSET.iter().zip([left, top, right, bottom, keyboard]) {
         slot.store(value, std::sync::atomic::Ordering::Relaxed);
     }
     if let Ok(proxy) = WAKE.lock()
@@ -749,6 +759,7 @@ pub fn run_android(android: winit::platform::android::activity::AndroidApp) {
     if let Some(path) = android.internal_data_path() {
         crate::desktop::set_data_dir(path);
     }
+    crate::desktop::set_activity(android.clone());
     let event_loop = match EventLoop::builder().with_android_app(android).build() {
         Ok(event_loop) => event_loop,
         Err(error) => {

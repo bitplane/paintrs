@@ -22,9 +22,34 @@ mod android;
 #[cfg(target_os = "android")]
 pub use android::*;
 
+/// Desktops have no share sheet: File > Share is left out of the menu.
+#[cfg(not(target_os = "android"))]
+pub const CAN_SHARE: bool = false;
+
+#[cfg(not(target_os = "android"))]
+pub fn share(_name: &str, _data: &[u8]) -> Result<(), String> {
+    Err("Sharing is only available on Android.".into())
+}
+
 #[cfg(not(target_os = "android"))]
 pub fn data_dir() -> Option<PathBuf> {
     dirs::data_dir().map(|dir| dir.join("paintrs"))
+}
+
+/// Where the file dialog's home button goes: Android's picture folder, or the home folder.
+pub fn home_folder() -> Option<PathBuf> {
+    #[cfg(target_os = "android")]
+    return pictures_dir();
+    #[cfg(not(target_os = "android"))]
+    dirs::home_dir()
+}
+
+/// Where PDFs go, if not beside the picture: Android keeps them out of the picture folder.
+pub fn pdf_folder() -> Option<PathBuf> {
+    #[cfg(target_os = "android")]
+    return documents_dir();
+    #[cfg(not(target_os = "android"))]
+    None
 }
 
 /// The folder the file dialog starts in when the picture has not been saved yet.

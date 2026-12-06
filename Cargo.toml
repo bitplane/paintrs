@@ -26,6 +26,8 @@ softbuffer = { version = "0.4.8", default-features = false, features = ["x11", "
 winit = { version = "0.30.13", default-features = false, features = ["rwh_06", "x11", "wayland", "wayland-dlopen"] }
 
 [target.'cfg(target_os = "android")'.dependencies]
+# Already built for winit's android-activity; used to ask the activity to share a picture.
+jni = { version = "0.22.4", default-features = false }
 softbuffer = { version = "0.4.8", default-features = false }
 winit = { version = "0.30.13", default-features = false, features = ["rwh_06", "android-native-activity"] }
 

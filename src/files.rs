@@ -285,12 +285,21 @@ pub fn encode(bitmap: &Bitmap, format: Format) -> Result<Vec<u8>, String> {
 
 pub fn write_atomic(path: &Path, bytes: &[u8]) -> Result<(), String> {
     let parent = path.parent().ok_or("Enter a file name.")?;
-    let name = path
-        .file_name()
+    let stem = path
+        .file_stem()
         .ok_or("Enter a file name.")?
         .to_string_lossy();
+    // The temporary file keeps the extension: Android's shared folders only take files whose
+    // extension suits them, such as pictures in Pictures.
+    let extension = path
+        .extension()
+        .map(|ext| format!(".{}", ext.to_string_lossy()))
+        .unwrap_or_default();
     for suffix in 0..100 {
-        let temp = parent.join(format!(".{name}.paintrs-{}-{suffix}", std::process::id()));
+        let temp = parent.join(format!(
+            ".{stem}.paintrs-{}-{suffix}{extension}",
+            std::process::id()
+        ));
         let file = OpenOptions::new().write(true).create_new(true).open(&temp);
         let mut file = match file {
             Ok(file) => file,

@@ -1,4 +1,4 @@
-use crate::app::{Alert, AlertAction, Command, Dialog, Hit, Paint};
+use crate::app::{Alert, AlertAction, Command, Dialog, Hit, Paint, Pending};
 use crate::editor::{PALETTE, Tool};
 use crate::files::{self, Format, Page};
 use crate::raster::*;
@@ -242,12 +242,16 @@ const SCREENS: [(i32, i32); 8] = [
     (1280, 800),
 ];
 
+/// The smallest of those screens, where dialogs are hardest to fit; tablets have room to spare.
+const PHONES: [(i32, i32); 4] = [(360, 800), (800, 360), (340, 720), (720, 340)];
+
 fn touch_harness(w: i32, h: i32) -> Harness {
     let mut harness = Harness::new();
     harness.frame = Bitmap::new(w, h, BLACK);
     harness.paint.dims = p(w, h);
     harness.paint.set_touch(true);
     harness.paint.desktop_commands = false;
+    harness.paint.sharing = true;
     harness.render();
     harness
 }
@@ -361,4 +365,127 @@ fn back_closes_what_is_open_and_then_has_nothing_to_close() {
     assert!(harness.paint.can_close());
     harness.paint.key(&Key::Named(NamedKey::Escape), None);
     assert!(!harness.paint.can_close());
+}
+
+/// Opens each dialog a phone offers, by name for the pictures the tests save.
+fn touch_dialogs(harness: &mut Harness, mut check: impl FnMut(&mut Harness, &str)) {
+    let commands = [
+        ("open", Command::Open),
+        ("save", Command::SaveAs),
+        ("copy-to", Command::CopyTo),
+        ("paste-from", Command::PasteFrom),
+        ("pdf", Command::ExportPdf),
+        ("attributes", Command::Attributes),
+        ("turn", Command::Turn),
+        ("stretch", Command::Stretch),
+        ("colors", Command::Colors),
+        ("zoom", Command::Zoom(0)),
+        ("help", Command::Help),
+        ("about", Command::About),
+    ];
+    for (name, command) in commands {
+        harness.paint.invoke(Command::SelectAll);
+        harness.paint.invoke(command);
+        assert!(harness.paint.dialog.is_some(), "{name} didn't open");
+        harness.render();
+        check(harness, name);
+        harness.paint.dialog = None;
+    }
+    harness.paint.dialog = Some(Dialog::Alert(Alert {
+        title: "Paintrs",
+        message: "Do you want to save changes to this picture?".into(),
+        action: AlertAction::Unsaved(Pending::New),
+    }));
+    harness.render();
+    check(harness, "alert");
+    harness.paint.dialog = None;
+}
+
+#[test]
+fn touch_dialogs_fit_the_screen_with_finger_sized_controls() {
+    for (w, h) in PHONES {
+        let mut harness = touch_harness(w, h);
+        touch_dialogs(&mut harness, |harness, name| {
+            shot(harness, &format!("dialog-{w}x{h}-{name}"));
+            let frame = r(0, 0, w, h);
+            let hits = rects(harness, |_| true);
+            assert!(!hits.is_empty());
+            for (i, rect) in hits.iter().enumerate() {
+                assert_eq!(
+                    rect.intersect(frame),
+                    *rect,
+                    "{w}x{h} {name}: {rect:?} is off screen"
+                );
+                assert!(
+                    rect.w >= 26 && rect.h >= 26,
+                    "{w}x{h} {name}: {rect:?} is too small to touch"
+                );
+                for other in &hits[i + 1..] {
+                    let both = rect.intersect(*other);
+                    assert!(
+                        both.w <= 0 || both.h <= 0,
+                        "{w}x{h} {name}: {rect:?} overlaps {other:?}"
+                    );
+                }
+            }
+            for hit in [Hit::ModalAccept, Hit::ModalCancel, Hit::Field(0)] {
+                for rect in rects(harness, |item| *item == hit) {
+                    assert!(
+                        rect.h >= 32,
+                        "{w}x{h} {name}: {hit:?} {rect:?} is too short"
+                    );
+                }
+            }
+        });
+    }
+}
+
+#[test]
+fn touch_dialogs_keep_the_field_being_typed_in_above_the_keyboard() {
+    for (w, h) in PHONES {
+        let mut harness = touch_harness(w, h);
+        for (command, field) in [
+            (Command::SaveAs, 1),
+            (Command::Attributes, 1),
+            (Command::Colors, 3),
+            (Command::Zoom(0), 0),
+        ] {
+            harness.paint.invoke(command);
+            harness.render();
+            assert!(!harness.paint.keyboard_request);
+            harness.click(Hit::Field(field));
+            assert!(harness.paint.keyboard_request, "{w}x{h} {command:?}");
+            harness.paint.keyboard_request = false;
+            // A phone's keyboard takes a little under half the screen upright, more on its side.
+            harness.paint.keyboard = if w > h { h * 3 / 5 } else { h * 2 / 5 };
+            harness.render();
+            shot(&harness, &format!("keyboard-{w}x{h}-{command:?}"));
+            let visible = h - harness.paint.keyboard;
+            let rect = rects(&harness, |hit| *hit == Hit::Field(field))[0];
+            assert!(
+                rect.y >= 0 && rect.bottom() <= visible,
+                "{w}x{h} {command:?}: field {rect:?} is under the keyboard at {visible}"
+            );
+            // Typing still reaches the field, and the dialog still answers taps where it is.
+            harness.click(Hit::Field(field));
+            harness.paint.keyboard_request = false;
+            harness.paint.keyboard = 0;
+            harness.paint.dialog = None;
+            harness.render();
+        }
+    }
+}
+
+#[test]
+fn share_is_on_the_file_menu_only_where_the_platform_can_share() {
+    let mut harness = Harness::new();
+    harness.click(Hit::Menu(0));
+    assert!(rects(&harness, |hit| *hit == Hit::Invoke(Command::Share)).is_empty());
+    assert_eq!(harness.paint.sharing, cfg!(target_os = "android"));
+    let mut harness = touch_harness(360, 800);
+    harness.click(Hit::Menu(0));
+    assert_eq!(
+        rects(&harness, |hit| *hit == Hit::Invoke(Command::Share)).len(),
+        1
+    );
 }

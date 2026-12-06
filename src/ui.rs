@@ -6,6 +6,8 @@ use crate::files::{EGA, Format};
 use crate::raster::*;
 use winit::window::ResizeDirection as Edge;
 
+mod sheet;
+
 const FACE: Color = 0xcdcbd1;
 const LIGHT: Color = 0xfdfcfc;
 const MID: Color = 0xe9e7ed;
@@ -34,6 +36,20 @@ const SMALL: TextStyle = TextStyle { size: 12, ..NORMAL };
 
 pub const FILE_ROWS: usize = 11;
 
+/// How many files the file box shows at once.
+pub fn file_rows(l: &Layout) -> usize {
+    if l.touch {
+        sheet::file_rows(l)
+    } else {
+        FILE_ROWS
+    }
+}
+
+const ABOUT: &str = concat!(
+    "A classic bitmap editor.\nVersion ",
+    env!("CARGO_PKG_VERSION")
+);
+
 pub struct Layout {
     pub frame: Rect,
     pub title: Rect,
@@ -50,6 +66,8 @@ pub struct Layout {
     pub touch: bool,
     /// The thickness of a scroll bar and the size of its arrow buttons.
     pub bar: i32,
+    /// How much of the bottom of the frame the on-screen keyboard covers.
+    pub keyboard: i32,
     /// The top-left tool button and the size of each.
     tools: Point,
     button: Point,
@@ -102,6 +120,7 @@ impl Layout {
             textbar,
             touch: false,
             bar: 16,
+            keyboard: 0,
             tools: p(sidebar.x + 5, sidebar.y + 8),
             button: p(29, 27),
             tool_columns: 2,
@@ -204,6 +223,7 @@ impl Layout {
             textbar,
             touch: true,
             bar: 22,
+            keyboard: app.keyboard,
             tools: if frame.w >= frame.h {
                 p(sidebar.x + 5, sidebar.y + 5)
             } else {
@@ -1566,6 +1586,11 @@ pub fn menu_items(app: &Paint, index: usize, sub: bool) -> Vec<MenuItem> {
                 item("Open...", "Ctrl+O", Open),
                 item("Save", "Ctrl+S", Save),
                 item("Save As...", "Ctrl+Shift+S", SaveAs),
+            ];
+            if app.sharing {
+                entries.push(item("Share...", "", Share));
+            }
+            entries.extend([
                 sep(),
                 item("Print Preview", "", Preview),
                 item("Page Setup...", "", PageSetup),
@@ -1574,7 +1599,7 @@ pub fn menu_items(app: &Paint, index: usize, sub: bool) -> Vec<MenuItem> {
                 sep(),
                 item("Set As Wallpaper (Tiled)", "", Wallpaper(true)),
                 item("Set As Wallpaper (Centered)", "", Wallpaper(false)),
-            ];
+            ]);
             if !app.recent.is_empty() {
                 entries.push(sep());
                 for (i, path) in app.recent.iter().enumerate() {
@@ -1830,33 +1855,49 @@ fn modal(s: &mut Scene, l: &Layout, w: i32, h: i32, title: &str) -> Rect {
     box_r
 }
 
+/// A yellow "!" for a message, or a blue "?" for a question.
+fn alert_icon(s: &mut Scene, circle: Rect, message: bool) {
+    s.bitmap.shape(
+        Shape::Ellipse,
+        circle,
+        ShapeStyle {
+            width: 1,
+            ink: OUTLINE,
+            paper: if message { 0xffd888 } else { 0x93a9d5 },
+            fill: FillMode::Both,
+        },
+    );
+    let glyph = if message { "!" } else { "?" };
+    s.center(circle, glyph, OUTLINE, TextStyle { size: 23, ..BOLD });
+}
+
 fn dialogs(s: &mut Scene, app: &Paint, l: &Layout, dialog: &Dialog, image: &Bitmap) {
+    if l.touch && l.keyboard > 0 {
+        let focus = match dialog {
+            Dialog::File(file) => Some(file.focus),
+            Dialog::Form(form) => Some(form.focus),
+            _ => None,
+        };
+        sheet::above_keyboard(s, l, focus, |s| dialog_box(s, app, l, dialog, image));
+    } else {
+        dialog_box(s, app, l, dialog, image);
+    }
+}
+
+fn dialog_box(s: &mut Scene, app: &Paint, l: &Layout, dialog: &Dialog, image: &Bitmap) {
+    if l.touch && sheet::dialog(s, app, l, dialog) {
+        return;
+    }
     match dialog {
         Dialog::File(file) => file_box(s, app, l, file),
         Dialog::Form(form) => form_box(s, app, l, form),
         Dialog::Alert(alert) => {
             let bounds = modal(s, l, 396, 153, alert.title);
-            let circle = r(bounds.x + 19, bounds.y + 47, 32, 32);
-            s.bitmap.shape(
-                Shape::Ellipse,
-                circle,
-                ShapeStyle {
-                    width: 1,
-                    ink: OUTLINE,
-                    paper: if matches!(alert.action, AlertAction::Dismiss) {
-                        0xffd888
-                    } else {
-                        0x93a9d5
-                    },
-                    fill: FillMode::Both,
-                },
+            alert_icon(
+                s,
+                r(bounds.x + 19, bounds.y + 47, 32, 32),
+                matches!(alert.action, AlertAction::Dismiss),
             );
-            let glyph = if matches!(alert.action, AlertAction::Dismiss) {
-                "!"
-            } else {
-                "?"
-            };
-            s.center(circle, glyph, OUTLINE, TextStyle { size: 23, ..BOLD });
             s.wrapped(
                 r(bounds.x + 64, bounds.y + 47, bounds.w - 82, 59),
                 &alert.message,
@@ -1893,14 +1934,7 @@ fn dialogs(s: &mut Scene, app: &Paint, l: &Layout, dialog: &Dialog, image: &Bitm
                 OUTLINE,
                 TextStyle { size: 24, ..BOLD },
             );
-            s.wrapped(
-                r(bounds.x + 27, bounds.y + 91, 283, 53),
-                concat!(
-                    "A classic bitmap editor.\nVersion ",
-                    env!("CARGO_PKG_VERSION")
-                ),
-                TEXT,
-            );
+            s.wrapped(r(bounds.x + 27, bounds.y + 91, 283, 53), ABOUT, TEXT);
             s.button(
                 r(bounds.x + 123, bounds.bottom() - 39, 90, 25),
                 "OK",
@@ -2001,44 +2035,7 @@ fn file_box(s: &mut Scene, app: &Paint, l: &Layout, file: &crate::app::FileBox) 
             list.w - 23,
             19,
         );
-        let selected = file.selected == Some(n);
-        if selected {
-            s.fill(row, SELECT);
-        }
-        let pos = p(row.x + 5, row.y + 4);
-        if entry.dir {
-            s.sprite(
-                pos,
-                &[
-                    ".####.........",
-                    ".#yy#######...",
-                    "##yyyyyyyy#...",
-                    "#oooooooooo#..",
-                    "#oyyyyyyyyy#..",
-                    "#yyyyyyyyyy#..",
-                    "############..",
-                ],
-            );
-        } else {
-            s.sprite(
-                pos,
-                &[
-                    ".#######......",
-                    ".#wwwws##.....",
-                    ".#wwwwss#.....",
-                    ".#wcbbw##.....",
-                    ".#wttoww#.....",
-                    ".#wwwwww#.....",
-                    ".########.....",
-                ],
-            );
-        }
-        s.text(
-            r(row.x + 26, row.y, row.w - 30, row.h),
-            &entry.name,
-            if selected { WHITE } else { TEXT },
-            NORMAL,
-        );
+        file_entry(s, row, entry, file.selected == Some(n));
         s.register(row, Hit::FileEntry(n));
     }
     if file.entries.is_empty() {
@@ -2097,14 +2094,9 @@ fn file_box(s: &mut Scene, app: &Paint, l: &Layout, file: &crate::app::FileBox) 
     let kind = r(x + 92, line, 310, 24);
     s.text(r(x, line, 91, 24), "Files of type:", TEXT, NORMAL);
     s.pressed(kind, WHITE);
-    let label = match file.mode {
-        FileMode::Open | FileMode::PasteFrom => "All image files",
-        FileMode::Pdf => "PDF Document (*.pdf)",
-        _ => file.format.label(),
-    };
     s.text(
         r(kind.x + 5, kind.y, kind.w - 27, kind.h),
-        label,
+        file_type(file),
         TEXT,
         NORMAL,
     );
@@ -2141,6 +2133,56 @@ fn file_box(s: &mut Scene, app: &Paint, l: &Layout, file: &crate::app::FileBox) 
             s.register(row, Hit::Format(format));
         }
     }
+}
+
+/// What the file box's type box says.
+fn file_type(file: &crate::app::FileBox) -> &'static str {
+    match file.mode {
+        FileMode::Open | FileMode::PasteFrom => "All image files",
+        FileMode::Pdf => "PDF Document (*.pdf)",
+        _ => file.format.label(),
+    }
+}
+
+/// A file or folder in the file box's list.
+fn file_entry(s: &mut Scene, row: Rect, entry: &crate::app::Entry, selected: bool) {
+    if selected {
+        s.fill(row, SELECT);
+    }
+    let pos = p(row.x + 5, row.y + (row.h - 7) / 2 - 2);
+    if entry.dir {
+        s.sprite(
+            pos,
+            &[
+                ".####.........",
+                ".#yy#######...",
+                "##yyyyyyyy#...",
+                "#oooooooooo#..",
+                "#oyyyyyyyyy#..",
+                "#yyyyyyyyyy#..",
+                "############..",
+            ],
+        );
+    } else {
+        s.sprite(
+            pos,
+            &[
+                ".#######......",
+                ".#wwwws##.....",
+                ".#wwwwss#.....",
+                ".#wcbbw##.....",
+                ".#wttoww#.....",
+                ".#wwwwww#.....",
+                ".########.....",
+            ],
+        );
+    }
+    s.text(
+        r(row.x + 26, row.y, row.w - 30, row.h),
+        &entry.name,
+        if selected { WHITE } else { TEXT },
+        NORMAL,
+    );
 }
 
 fn group(s: &mut Scene, rect: Rect, label: &str) {
