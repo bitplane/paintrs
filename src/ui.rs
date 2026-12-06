@@ -460,6 +460,13 @@ impl Scene<'_> {
                     b'y' => 0xffdc7c,
                     b'p' => 0xde9eba,
                     b'b' => 0x6d86cb,
+                    // The logo's wood, its shade, and its paint.
+                    b'k' => 0xf2a259,
+                    b'h' => 0xcd7a2c,
+                    b'r' => 0xf44336,
+                    b'e' => 0xffdc4a,
+                    b'g' => 0x7cb342,
+                    b'u' => 0x2686c6,
                     _ => continue,
                 };
                 self.pixel(p(pos.x + x as i32, pos.y + y as i32), color);
@@ -468,21 +475,22 @@ impl Scene<'_> {
     }
 }
 
+/// The artist's palette of the Android icon, android/tools/palette.svg, in 14 pixels.
 const LOGO: &[&str] = &[
-    "......#####...",
-    "....##wwsww#..",
-    "..##wywwoww#..",
-    ".#wwwwwwww##..",
-    "#wcwww##ww#...",
-    "#wttw#..##....",
-    "#www#.........",
-    ".#ww#...#.....",
-    ".#wbw#.##.....",
-    "..#ww##y#.....",
-    "...##o#y#.....",
-    "....##o#......",
-    "....#o#.......",
-    ".....#........",
+    "....######....",
+    "..##kkkkkk##..",
+    ".#kkrrkkeekk#.",
+    "#kkrrrkkeekkk#",
+    "#kkrrkkkkkggk#",
+    "#kkkkkkkk##gk#",
+    "#kuukkkk#..#k#",
+    "#uuukkkk#..#h#",
+    "#kuukkkkk##kh#",
+    ".#kkkkwwkkkh#.",
+    "..#kkwwwkkh#..",
+    "...##kwwhh#...",
+    ".....##hh#....",
+    ".......##.....",
 ];
 
 pub fn icon() -> Vec<u8> {
